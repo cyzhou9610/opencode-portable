@@ -11,7 +11,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
 
 if (-not $OutputPath) {
-    $OutputPath = Join-Path $root 'OpenCode-Portable\OpenCode.exe'
+    $OutputPath = Join-Path $root 'OpenCode-Portable\OpenCodeStart.exe'
 }
 if (-not $GoExe) {
     $candidates = @(

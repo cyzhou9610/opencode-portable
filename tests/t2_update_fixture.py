@@ -26,7 +26,7 @@ def main() -> int:
     (ROOT / "data" / "config" / "opencode").mkdir(parents=True)
     (ROOT / "data" / "desktop").mkdir(parents=True)
 
-    (ROOT / "OpenCode.exe").write_text("launcher-marker-do-not-touch\n", encoding="utf-8")
+    (ROOT / "OpenCodeStart.exe").write_text("launcher-marker-do-not-touch\n", encoding="utf-8")
     (ROOT / "OpenCode-Desktop.exe").write_text("old-desktop-marker\n", encoding="utf-8")
     (ROOT / "resources" / "opencode-cli.version").write_text("2.4.2\n", encoding="utf-8")
     (ROOT / "resources" / "opencode-cli.exe").write_text("old-cli-marker\n", encoding="utf-8")

@@ -16,13 +16,17 @@
 | `resources/app.asar` package.json | `2.5.1` |
 | 官方 app.asar SHA256 | `AFD79A2F8B28A2BA960F0A9BA06B93AE4D96E56AFD4B14D144A87E98A844AC56` |
 | 便携 app.asar SHA256 | `1564644DD5EF1EEA49D1676FA8B04DBE53663234C7F69AF3638B216504EB18E8`（仅 14 字节等长补丁，大小 256,552,764 不变） |
-| 启动器 | `OpenCode.exe`，5,139,456 bytes，SHA256 `3DB14381F311A6B2CC135043B77A1BC0B066956751618117FDB099EA92FE6B4C` |
+| 启动器 | `OpenCodeStart.exe`，5,138,944 bytes，SHA256 `4D2919AAD4ED1D63DA44734BE85A9D715E3CCA943D9B32E21B29E07720A4664E` |
 | 自动更新 | `resources/app-update.yml` 不存在；main.log 记录 `auto updater disabled, app-update.yml is missing` |
 | 官方资源 | `OpenCode-Desktop.exe` / `opencode-cli.exe` hash 与官方解包一致 |
 
+> 2026-12-14 更新：启动器移除 `HideWindow: true` 并重新编译，双击/Start-Process 后官方窗口立即可见。
+> D:/F: 与 fresh5 实测 Win32 EnumWindows `title=OpenCode`、`IsWindowVisible=True`；D/F 各 486 sessions。
+> 上表为当前最终值；文末 2026-12-13 reviewer 记录中的 `3DB1.../5,139,456` 为历史值。
+
 ## 2. 启动与 UI（已实际验证）
 
-- 双击 `OpenCode-Portable\OpenCode.exe` 启动；窗口标题 `OpenCode`（Win32 EnumWindows + 截图）。
+- 双击 `OpenCode-Portable\OpenCodeStart.exe` 启动；窗口标题 `OpenCode`（Win32 EnumWindows + 截图）。
 - 主界面截图：`test-data\final-ui-clean.png`、`final-ui-restart-history.png`、`final-ui-f-drive.png`。
 - 界面显示会话列表、项目、添加项目、Automations、设置、帮助；历史会话行可见。
 - 首次启动会由启动器预写 `data\desktop\opencode.settings` 的 `firstLaunchOnboardingComplete=true`，跳过 onboarding 白屏。
@@ -109,7 +113,7 @@ python tools\migrate.py --portable-root .\OpenCode-Portable --source-home C:\Use
 3. **官方 test-root 钩子**是测试钩子，未来版本可能移除；升级时 build.ps1 会因 asar 唯一匹配失败而中止，需要更新补丁。
 4. **DB 绝对路径**：换机器后旧项目目录不存在时，文件操作会失败；会话/消息仍可看。
 5. **worktree 默认不迁移**（19.5 GB）；`--with-worktree` 可选。
-6. **直接运行 `OpenCode-Desktop.exe`** 会绕过启动器 env，可能写协议注册表；必须用 `OpenCode.exe`。
+6. **直接运行 `OpenCode-Desktop.exe`** 会绕过启动器 env，可能写协议注册表；必须用 `OpenCodeStart.exe`。
 7. 便携服务默认在退出后可能继续运行；移动目录前需结束该目录下 `opencode-cli.exe`（README 已说明）。
 8. 早期测试导致原版 service.json mtime 变化一次（内容仍 2.4.2/28894/24960）；后续未再变化，已如实记录。
 9. 迁移的全局配置里 `mcp.servers.browse` 可能指向原机器的绝对路径；换机器后如无该 exe，browse MCP 会失败，但不影响 Desktop/模型/会话/Skills，可改路径或删除该 MCP 项。
@@ -138,6 +142,9 @@ python -c "import sqlite3; ... PRAGMA integrity_check ..."
 ```
 
 ## 11. 独立 reviewer 复验
+
+> 本节为 2026-12-13 历史记录；其中 `3DB1.../5,139,456` 是修复窗口隐藏问题前的 launcher。
+> 当前 launcher 为 `4D2919AA...664E` / 5,138,944 bytes（2026-12-14）。
 
 ### 第一轮（2026-12-13，FAIL）
 
@@ -193,7 +200,7 @@ reviewer 新会话、只读，亲自跑命令。核心功能（启动/UI/历史/
 - **[高] README 模板与最终包不一致**：最终包 README 已改为新停止顺序（`9386E1CC...`），模板仍旧（`3CB14060...`）。
 - **[中] fresh-build2 的 Stop-Portable 是旧版**（9,765 B / `163397...`），不是最终 `8583419C...`。
 - **[低] 文档停止顺序描述仍写旧顺序**。
-- 观察：窗口首次检查隐藏，但 main.log/服务/截图正常；验收期间最终包仍被并发修改（已冻结）。
+- 观察：窗口首次检查隐藏，但 main.log/服务/截图正常；验收期间最终包仍被并发修改（已冻结）。（2026-12-14 已移除启动器 `HideWindow: true` 并实测窗口立即可见。）
 
 修复：模板同步为最终 README `9386E1CC...`；用新版 tools 重建 fresh-build3；文档停止顺序改为“先停 Desktop → service stop → 有界清理”；最终包 SHA256SUMS 110 行 0 bad。
 

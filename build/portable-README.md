@@ -5,9 +5,9 @@
 
 ## 快速开始
 
-双击 `OpenCode.exe`。
+双击 `OpenCodeStart.exe`。
 
-`OpenCode.exe` 是便携启动器（Go 编写，无控制台窗口）；真正的官方程序为
+`OpenCodeStart.exe` 是便携启动器（Go 编写，无控制台窗口）；真正的官方程序为
 `OpenCode-Desktop.exe`（内容与官方安装包一致，仅改名）。
 
 ## 停止 / 移动 / 复制前
@@ -31,7 +31,7 @@ powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1
 
 ```
 OpenCode-Portable/
-├─ OpenCode.exe                 # 便携启动器（Go）
+├─ OpenCodeStart.exe            # 便携启动器（Go）
 ├─ OpenCode-Desktop.exe         # 官方 Electron 主程序（改名，内容未改）
 ├─ resources/                   # 官方资源（已删除 app-update.yml；app.asar 有 14 字节补丁）
 ├─ data/                        # 所有运行期数据（由官方 test-root 钩子创建）

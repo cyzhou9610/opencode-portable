@@ -8,7 +8,7 @@ Windows launcher for the OpenCode Desktop portable build.
   creates `data\*`, sets portable environment variables only for the child
   process, and starts `OpenCode-Desktop.exe` with the same arguments.
 - `go.mod` - module definition; no third-party dependencies.
-- `build.ps1` - builds `..\OpenCode-Portable\OpenCode.exe` with Go
+- `build.ps1` - builds `..\OpenCode-Portable\OpenCodeStart.exe` with Go
   (`-trimpath -ldflags "-s -w -H windowsgui"`).
 
 ## Environment set for the child process

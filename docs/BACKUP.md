@@ -192,7 +192,7 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
 5. **先备份**当前程序文件到 `<root>\backup\program-<旧版本>-<UTC 时间戳>\`
    （robocopy，排除 `data` 和 `backup`）。
 6. 替换 `OpenCode-Desktop.exe`、`resources`、`locales` 和根目录 Electron 文件；
-   保留启动器 `OpenCode.exe`、`data`、`tools`、README 等。删除
+   保留启动器 `OpenCodeStart.exe`、`data`、`tools`、README 等。删除
    `resources\app-update.yml`，关闭 Electron 自动更新。
 7. **应用 14 字节协议注册补丁**：调用
    `node tools\patch-asar.js <root>\resources\app.asar`（脚本同目录没有时使用
@@ -251,7 +251,7 @@ robocopy "<root>\backup\program-<旧版本>-<时间戳>" "<root>" /MIR /XJ `
   或补丁失败会回滚到升级前程序备份。
 - 升级只替换程序文件，`data` 原样保留；降级同样可用 `-Installer` 指向旧版安装包
   （若官方仍提供 SHA256SUMS；否则会提示使用本地包）。
-- 若便携目录中的 `OpenCode.exe` 启动器被替换，脚本会检测到哈希变化并回滚。
+- 若便携目录中的 `OpenCodeStart.exe` 启动器被替换，脚本会检测到哈希变化并回滚。
 - `resources\app-update.yml` 在升级后被删除，避免 Electron 自动更新覆盖便携结构。
 
 ## 4. 移动/复制前停止便携进程

@@ -5,6 +5,11 @@
 `tools\Update-Portable.ps1`、`docs\MIGRATION.md`、`docs\BACKUP.md`、`test-data\*`。  
 最终目标版本：**OpenCode Desktop 2.5.1**（需求从 2.4.6 变更而来，见 §0）。
 
+> 历史记录说明：本工作日志中的便携启动器文件当时名为 `OpenCode.exe`；现名
+> **`OpenCodeStart.exe`**。2026-12-14 移除 `HideWindow: true` 修复窗口隐藏后重新编译，
+> 当前为 5,138,944 bytes / `4D2919AA...664E`。官方主程序始终是
+> `OpenCode-Desktop.exe`（官方 stage 内为 `OpenCode.exe`）。
+
 ---
 
 ## 0. 需求变更记录（2.4.6 → 2.5.1）
@@ -655,7 +660,7 @@ $env:PATH=$oldPath
 powershell -NoProfile -ExecutionPolicy Bypass -File test-data\t2_test_stop_portable.ps1
 
 # 手动：
-Start-Process OpenCode-Portable\OpenCode.exe
+Start-Process OpenCode-Portable\OpenCodeStart.exe
 # 等待 data\home\.local\state\opencode\service.json 且 /api/info 可访问
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.ps1

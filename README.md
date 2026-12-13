@@ -9,10 +9,10 @@
 双击：
 
 ```text
-OpenCode-Portable\OpenCode.exe
+OpenCode-Portable\OpenCodeStart.exe
 ```
 
-- `OpenCode.exe` 是便携启动器（Go，windowsgui，无控制台）。
+- `OpenCodeStart.exe` 是便携启动器（Go，windowsgui，无控制台）。
 - `OpenCode-Desktop.exe` 是官方 2.5.1 主程序（仅改名，二进制内容未改）。
 - 数据在 `OpenCode-Portable\data\`，不要单独移动 `data` 或只复制程序文件。
 - 移动/复制文件夹前，先在托盘退出 OpenCode；若仍有后台进程，运行
@@ -25,7 +25,7 @@ OpenCode-Portable\OpenCode.exe
 
 ```text
 OpenCode-Portable/
-├─ OpenCode.exe                 # 便携启动器
+├─ OpenCodeStart.exe            # 便携启动器
 ├─ OpenCode-Desktop.exe         # 官方 2.5.1 主程序（改名）
 ├─ resources/                   # 官方资源；app-update.yml 已删除；app.asar 仅 14 字节补丁
 ├─ data/
@@ -119,7 +119,7 @@ SHA256SUMS；检测到便携目录进程在运行会拒绝升级。升级需要 
 - 2.5.1 渲染器在打开/预览 3,000+ parts 的旧大会话时可能长时间白屏（原 2.4.2 可开）。迁移保留全部数据；交付包把一个小会话排到最前，首次启动显示会话列表。大会话仍可从列表打开，但可能较慢。
 - 无实体 U 盘，U 盘运行未实测；已在 D:/F: 不同盘符 + 中文/空格路径实测。
 - 官方 `OPENCODE_DESKTOP_TEST_ROOT` 是测试钩子，未来版本可能移除；升级时 `build.ps1` 会因 asar 唯一匹配失败而中止，需要更新补丁。
-- 必须通过 `OpenCode.exe` 启动；直接运行 `OpenCode-Desktop.exe` 不会设置便携环境。
+- 必须通过 `OpenCodeStart.exe` 启动；直接运行 `OpenCode-Desktop.exe` 不会设置便携环境。
 - 迁移的全局配置里 `mcp.servers.browse` 可能指向原机器绝对路径；换机器后如无该 exe，browse MCP 会失败，但不影响 Desktop/模型/会话/Skills。
 
 ## 许可

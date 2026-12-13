@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | 版本 2.5.1 | 解析 `resources\app.asar` 的 `package.json`；读 `resources\opencode-cli.version` | 两处均为 `2.5.1` |
 | 官方资源 | 对比官方 2.5.1 安装包/asar 与产物 asar | 仅 14 字节协议注册补丁，其余字节一致；补丁前后 SHA256 记录；`app-update.yml` 不存在 |
-| 启动器 | `Get-Item OpenCode.exe`；`Get-AuthenticodeSignature` 官方 exe | 启动器存在；官方 `OpenCode-Desktop.exe` 签名仍有效（若原签名存在） |
+| 启动器 | `Get-Item OpenCodeStart.exe`；`Get-AuthenticodeSignature` 官方 exe | 启动器存在；官方 `OpenCode-Desktop.exe` 签名仍有效（若原签名存在） |
 | 构建脚本 | 在副本目录重跑 `build.ps1`（不覆盖 data） | 退出码 0；产物 hash 与交付一致；data 未被删 |
 
 ## 2. 环境测试
@@ -37,7 +37,7 @@
 
 | 用例 | 方法 | 通过标准 |
 | --- | --- | --- |
-| 当前目录/普通路径 | 双击/Start-Process `OpenCode-Portable\OpenCode.exe` | 正常 |
+| 当前目录/普通路径 | 双击/Start-Process `OpenCode-Portable\OpenCodeStart.exe` | 正常 |
 | 中文+空格 | 复制到 `...\test-portable\中文 目录 测试\OpenCode 便携\` | 正常，数据生成在该目录 |
 | 更换文件夹 | 复制到另一路径再启动 | 使用新位置数据，历史仍在（复制时带 data） |
 | 更换盘符 | 复制到 `F:\opencode-portable-test\` 再启动 | 正常 |

@@ -41,7 +41,7 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 | 版本 | 2.5.1（asar/CLI/主程序一致） |
 | 安装包 SHA256 | `439BABEE...CE45`（官方一致） |
 | app.asar | 官方 `AFD79A2F...AC56` → 便携 `1564644D...18E8`（仅 14 字节补丁，大小不变） |
-| 启动器 | 5,139,456 bytes，SHA256 `3DB14381...E6B4C` |
+| 启动器 | 5,138,944 bytes，SHA256 `4D2919AAD4ED1D63DA44734BE85A9D715E3CCA943D9B32E21B29E07720A4664E`（2026-12-14 修复 HideWindow，双击即显示窗口） |
 | UI | 官方 Desktop 主界面截图：`test-data\final-ui-clean.png` 等 |
 | 服务 | 便携 28895，原版 28894 仍 2.4.2 |
 | 历史 | 486 sessions / 68,256 messages / 134,228 parts；integrity ok；旧会话消息可读 |
@@ -66,7 +66,7 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 3. **官方 test-root 钩子**是测试钩子，未来版本可能移除；升级时 build.ps1 会因 asar 唯一匹配失败而中止，需要更新补丁。
 4. **DB 绝对路径**：换机器后旧项目目录不存在时文件操作失败；会话/消息仍可看。
 5. **worktree 19.5GB 默认不迁移**；需要时 `--with-worktree`。
-6. 必须用 `OpenCode.exe` 启动；直接运行 `OpenCode-Desktop.exe` 会绕过便携 env。
+6. 必须用 `OpenCodeStart.exe` 启动；直接运行 `OpenCode-Desktop.exe` 会绕过便携 env。
 7. 便携服务默认可能在退出后继续运行；移动目录前结束该目录下 `opencode-cli.exe`（README 已说明）。
 8. 本机原版 Desktop 实测 2.4.2，与最初任务书“2.4.6”不一致；已按用户最终要求构建 2.5.1。
 9. 迁移配置里的 `mcp.servers.browse` 可能指向原机器绝对路径；换机器后如无该 exe，browse MCP 会失败，但不影响 Desktop/模型/会话/Skills。

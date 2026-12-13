@@ -13,7 +13,7 @@
          OpenCode-Desktop.exe, and remove resources\app-update.yml.
       5. Patch the copied app.asar with a 14-byte equal-length change so the
          packaged build honors OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION=1.
-      6. Build the Go launcher as OpenCode-Portable\OpenCode.exe.
+      6. Build the Go launcher as OpenCode-Portable\OpenCodeStart.exe.
       7. Create the data/backup directory skeleton without touching existing data.
       8. Generate VERSIONS.md (portable and project root) and SHA256SUMS.txt.
 
@@ -387,7 +387,7 @@ function Set-AsarProtocolPatch {
 }
 
 function Build-Launcher {
-    $launcherOut = Join-Path $PortableDir 'OpenCode.exe'
+    $launcherOut = Join-Path $PortableDir 'OpenCodeStart.exe'
     $launcherBuild = Join-Path $LauncherDir 'build.ps1'
     if (-not (Test-Path -LiteralPath $launcherBuild)) {
         throw "launcher build script not found: $launcherBuild"
@@ -395,6 +395,10 @@ function Build-Launcher {
     & $launcherBuild -OutputPath $launcherOut
     if (-not (Test-Path -LiteralPath $launcherOut)) {
         throw "launcher was not built: $launcherOut"
+    }
+    $legacyLauncher = Join-Path $PortableDir 'OpenCode.exe'
+    if (Test-Path -LiteralPath $legacyLauncher) {
+        Write-Warning "legacy launcher still present in the target directory: $legacyLauncher (rename or remove it manually)"
     }
     return $launcherOut
 }
@@ -474,7 +478,7 @@ function Write-VersionsFile {
         "| app.asar version | $Version |",
         "| Official app.asar SHA256 | ``$script:OfficialAsarSha256`` |",
         "| Patched app.asar SHA256 | ``$script:PatchedAsarSha256`` |",
-        "| Portable launcher | OpenCode.exe (Go, windowsgui) |",
+        "| Portable launcher | OpenCodeStart.exe (Go, windowsgui) |",
         "| Launcher SHA256 | ``$launcherHash`` |",
         "| Launcher size | $launcherSize bytes |",
         '',

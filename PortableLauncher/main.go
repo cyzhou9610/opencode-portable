@@ -137,7 +137,6 @@ func main() {
 	cmd := exec.Command(desktopPath, os.Args[1:]...)
 	cmd.Dir = root
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 
 	if err := cmd.Start(); err != nil {
 		fatal(logPath, "failed to start "+desktopExeName+": "+err.Error())

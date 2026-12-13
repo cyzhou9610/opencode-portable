@@ -7,6 +7,12 @@ SHA256 **`3DB14381F311A6B2CC135043B77A1BC0B066956751618117FDB099EA92FE6B4C`**。
 `VERSIONS.md`（根目录与 `OpenCode-Portable\VERSIONS.md`）和 `OpenCode-Portable\SHA256SUMS.txt`
 已同步为该最终值；此后不再重编译/修改产物。
 
+> 历史记录说明：本工作日志中的启动器当时名为 `OpenCode.exe`；现名
+> **`OpenCodeStart.exe`**。2026-12-14 为修复双击后窗口被隐藏的问题，移除了
+> `HideWindow: true` 并重新编译：当前 launcher 为 **5,138,944 bytes**，
+> SHA256 **`4D2919AAD4ED1D63DA44734BE85A9D715E3CCA943D9B32E21B29E07720A4664E`**。
+> 官方主程序仍是 `OpenCode-Desktop.exe`（官方解包 stage 内为 `OpenCode.exe`）。
+
 产品：OpenCode Desktop **2.5.1**（官方 win-x64 安装包）。
 
 ---

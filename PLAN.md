@@ -62,7 +62,7 @@ v2.5.1 的 updater 仅在 `app.isPackaged && existsSync(resources/app-update.yml
 ### 3.4 启动器
 
 - Go 1.20（本机已装）静态编译，`-H windowsgui`，无运行库依赖。
-- 根目录 `OpenCode.exe` = 启动器；官方二进制改名为 `OpenCode-Desktop.exe`（二进制内容不改，签名不受影响）。
+- 根目录 `OpenCodeStart.exe` = 启动器；官方二进制改名为 `OpenCode-Desktop.exe`（二进制内容不改，签名不受影响）。
 - 以自身 exe 路径定位根目录（支持中文/空格/不同盘符/UNC）。
 - 创建 `<root>\data` 及以下目录：`data`、`config\opencode`、`cache`、`state`、`desktop`、`session`、`documents`、`home\AppData\Roaming`、`home\AppData\Local`、`home\.local\state\opencode`、`logs`。
 - 设置子进程环境（仅子进程，不改系统）：
@@ -78,7 +78,7 @@ v2.5.1 的 updater 仅在 `app.isPackaged && existsSync(resources/app-update.yml
 
 ```
 OpenCode-Portable/
-├─ OpenCode.exe                 # 启动器
+├─ OpenCodeStart.exe            # 启动器
 ├─ OpenCode-Desktop.exe         # 官方 2.5.1 二进制（改名，内容未改）
 ├─ resources/                   # 官方资源；删除 app-update.yml
 ├─ data/

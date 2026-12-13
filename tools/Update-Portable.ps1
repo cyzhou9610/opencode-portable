@@ -304,10 +304,17 @@ try {
     if (-not (Test-Path -LiteralPath $PortableRoot -PathType Container)) {
         throw "portable root not found: $PortableRoot"
     }
-    $launcher = Join-Path $PortableRoot 'OpenCode.exe'
+    $launcher = Join-Path $PortableRoot 'OpenCodeStart.exe'
+    if (-not (Test-Path -LiteralPath $launcher)) {
+        # Legacy portable packages used OpenCode.exe as the launcher.
+        $legacyLauncher = Join-Path $PortableRoot 'OpenCode.exe'
+        if (Test-Path -LiteralPath $legacyLauncher) {
+            $launcher = $legacyLauncher
+        }
+    }
     $desktop = Join-Path $PortableRoot 'OpenCode-Desktop.exe'
     if (-not (Test-Path -LiteralPath $desktop) -and -not (Test-Path -LiteralPath $launcher)) {
-        throw "does not look like an OpenCode-Portable root (no OpenCode.exe/OpenCode-Desktop.exe): $PortableRoot"
+        throw "does not look like an OpenCode-Portable root (no OpenCodeStart.exe/OpenCode-Desktop.exe): $PortableRoot"
     }
 
     Assert-NoPortableProcesses -Root $PortableRoot
@@ -507,7 +514,7 @@ try {
         if ($launcherHashBefore) {
             $launcherHashAfter = Get-Sha256 -Path $launcher
             if ($launcherHashAfter -ne $launcherHashBefore) {
-                throw 'portable launcher OpenCode.exe changed during the upgrade'
+                throw "portable launcher $(Split-Path -Leaf $launcher) changed during the upgrade"
             }
         }
         if (-not (Test-Path -LiteralPath $dataDir -PathType Container)) {

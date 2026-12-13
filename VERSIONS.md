@@ -1,6 +1,6 @@
 # OpenCode Desktop Portable - Versions
 
-Build date: 2026-12-13 21:05:55 +08:00
+Build date: 2026-12-14 07:41:37 +08:00
 
 ## OpenCode Desktop
 
@@ -16,9 +16,9 @@ Build date: 2026-12-13 21:05:55 +08:00
 | app.asar version | 2.5.1 |
 | Official app.asar SHA256 | `AFD79A2F8B28A2BA960F0A9BA06B93AE4D96E56AFD4B14D144A87E98A844AC56` |
 | Patched app.asar SHA256 | `1564644DD5EF1EEA49D1676FA8B04DBE53663234C7F69AF3638B216504EB18E8` |
-| Portable launcher | OpenCode.exe (Go, windowsgui) |
-| Launcher SHA256 | `3DB14381F311A6B2CC135043B77A1BC0B066956751618117FDB099EA92FE6B4C` |
-| Launcher size | 5139456 bytes |
+| Portable launcher | OpenCodeStart.exe (Go, windowsgui) |
+| Launcher SHA256 | `4D2919AAD4ED1D63DA44734BE85A9D715E3CCA943D9B32E21B29E07720A4664E` |
+| Launcher size | 5138944 bytes |
 
 ## Build tools
 
