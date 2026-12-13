@@ -197,9 +197,15 @@ reviewer 新会话、只读，亲自跑命令。核心功能（启动/UI/历史/
 
 修复：模板同步为最终 README `9386E1CC...`；用新版 tools 重建 fresh-build3；文档停止顺序改为“先停 Desktop → service stop → 有界清理”；最终包 SHA256SUMS 110 行 0 bad。
 
-### 第五轮复验
+### 第五轮复验（2026-12-13，PASS）
 
-待新 reviewer 会话确认模板/fresh-build3/最终包一致。
+新 reviewer 会话只做最终一致性确认：
+
+- `build\portable-README.md`、`test-portable\fresh-build3\README.md`、`OpenCode-Portable\README.md` 三处 SHA256 均为 `9386E1CC...CBE5`。
+- fresh3 Stop-Portable `8583419C...` / 11,506 B；tools 6、docs 3、SHA256SUMS 110 行 0 bad；launcher 3DB/5,139,456；asar PATCHED 1564...；app-update.yml 不存在。
+- 最终包 SHA256SUMS 110 行 0 bad；data 启动前仅 `config/`+`data/`；486 sessions/integrity ok。
+- 启动→Stop-Portable：exit 0、remaining 0、0 进程、28895 关闭；原版 28894/2.4.2、程序/config/注册表不变。
+- 结论：**可以交付 / 可以 push**。非阻塞：TEST_REPORT 历史段保留旧 hash；第五轮启动生成运行期 data（交付前已清理）。
 
 ### 收尾修复（第二轮非阻塞项）
 

@@ -84,6 +84,6 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 
 - 仓库：`git@github.com:cyzhou9610/opencode-portable.git`
 - 分支：`main`
-- 提交：`dc6c5ca5a29ea21f38d077535535a631ee54ce59`（`main`）
-- Push：**成功**；`git ls-remote origin` 返回 `refs/heads/main = dc6c5ca5a29ea21f38d077535535a631ee54ce59`。
+- 提交：主提交 `dc6c5ca5a29ea21f38d077535535a631ee54ce59`（`main`）；后续文档提交已 push，最新 HEAD 见 `git log -1`。
+- Push：**成功**；`git ls-remote origin` 返回 `refs/heads/main` 指向最新 HEAD。
 - 说明：`OpenCode-Portable/` 二进制目录被 `.gitignore` 排除；仓库提交源码/脚本/文档/测试报告。最终便携包在 `D:\code\opencode-portable\OpenCode-Portable`，另有 F 盘副本 `F:\OpenCode-Portable`（启动 1.7s，486 sessions，已清理运行期 data）。
