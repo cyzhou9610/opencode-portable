@@ -27,6 +27,11 @@ powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1
 `opencode-cli.exe`，不会按进程名全局杀进程，也不会碰已安装的原版。没有进程时输出
 `already-stopped` 并 exit 0。`-PortableRoot` 可显式指定根目录。
 
+也可以**双击本目录的 `Stop-OpenCode.bat`**（项目根目录则是项目根的
+`Stop-OpenCode.bat`），等价于运行 `tools\Stop-Portable.ps1`；失败时会 pause，
+成功直接关闭窗口。命令行运行时可透传参数，例如
+`Stop-OpenCode.bat -WhatIf`。
+
 ## 目录结构
 
 ```
@@ -155,5 +160,5 @@ powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Update-Portable
 ## 关闭
 
 正常关闭窗口即可。启动器不常驻，不会拦截或结束其他 OpenCode 进程。
-若关闭窗口后仍在托盘/后台运行，先托盘退出，或运行
-`tools\Stop-Portable.ps1`；移动/复制目录前建议先执行一次。
+若关闭窗口后仍在托盘/后台运行，先托盘退出，或双击 `Stop-OpenCode.bat`
+（等价于 `tools\Stop-Portable.ps1`）；移动/复制目录前建议先执行一次。

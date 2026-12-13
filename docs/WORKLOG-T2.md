@@ -5,11 +5,6 @@
 `tools\Update-Portable.ps1`、`docs\MIGRATION.md`、`docs\BACKUP.md`、`test-data\*`。  
 最终目标版本：**OpenCode Desktop 2.5.1**（需求从 2.4.6 变更而来，见 §0）。
 
-> 历史记录说明：本工作日志中的便携启动器文件当时名为 `OpenCode.exe`；现名
-> **`OpenCodeStart.exe`**。2026-12-14 移除 `HideWindow: true` 修复窗口隐藏后重新编译，
-> 当前为 5,138,944 bytes / `4D2919AA...664E`。官方主程序始终是
-> `OpenCode-Desktop.exe`（官方 stage 内为 `OpenCode.exe`）。
-
 ---
 
 ## 0. 需求变更记录（2.4.6 → 2.5.1）
@@ -40,6 +35,10 @@
   `$PSScriptRoot` 为空，原写法会报 `Split-Path ... 空字符串`。已改为
   `-PortableRoot = $null`，在脚本体内解析：脚本在 `<root>\tools` 时取父目录；在项目根
   `tools` 时自动找 `OpenCode-Portable`；找不到再报错。见 §3.5c。
+- 新增 `Stop-OpenCode.bat`：双击安全停止便携版（内部只调用
+  `tools\Stop-Portable.ps1`，支持 `-WhatIf` 等参数透传；失败 pause、成功不 pause）。
+  已复制到 D:/F: 包根；`build.ps1` 的 `Install-SupportFiles` 会在 fresh 构建时复制。
+  见 §3.9。
 - 新增 `tools\Stop-Portable.ps1`：移动/复制前安全停止当前便携目录进程。先按启动器
   env 调用 `<root>\resources\opencode-cli.exe service stop`（15s 超时），再只停止
   完整路径位于当前 root 下的 `OpenCode-Desktop.exe`/`opencode-cli.exe`；`-WhatIf`
@@ -78,8 +77,10 @@
 | `tools\Update-Portable.ps1` | 574 行 / 23 KB | 2.5.1 程序升级；自动解析便携根、下载/校验、7z 解包、先备份、替换、删除 app-update.yml、**应用/校验 14 字节 asar 补丁**、回滚、SHA256SUMS |
 | `tools\patch-asar.js` | 89 行 / 3 KB | 构建/升级共用的 14 字节 app.asar 协议注册补丁；同时复制到 `OpenCode-Portable\tools\patch-asar.js` |
 | `tools\Stop-Portable.ps1` | 335 行 / 11 KB | 安全停止当前便携 root 下的 Desktop/CLI：先 Desktop，再 `opencode-cli service stop`，最后 15s 有界清理；`-WhatIf`、already-stopped；同时复制到 `OpenCode-Portable\tools` |
+| `Stop-OpenCode.bat` | 6 行 / 188 B | 双击包装：调用 `%~dp0tools\Stop-Portable.ps1 %*`；失败 pause、成功退出；项目根/D:/F: 包根均有 |
+| `build.ps1` | 557 行 / 23 KB | `Install-SupportFiles` 新增复制 `Stop-OpenCode.bat` 到 `$PortableDir`，fresh 构建包含 |
 | `docs\MIGRATION.md` | 129 行 / 11 KB | 路径映射、DB 一致性、service 排除、附件/worktree 选项、命令、校验、限制 |
-| `docs\BACKUP.md` | 187 行 / 15 KB | 原版备份、便携备份、恢复、升级前备份、默认 root 解析、asar 补丁、停止工具、回滚 |
+| `docs\BACKUP.md` | 188 行 / 16 KB | 原版备份、便携备份、恢复、升级前备份、默认 root 解析、asar 补丁、停止工具/bat、回滚 |
 | `test-data\t2_test_migrate.py` | 430 行 / 18 KB | 合成源迁移测试（dry-run/实际/force/schema/service 排除/attachments/worktree） |
 | `test-data\t2_test_wal.py` | 4 KB | 活 WAL 源快照 + 目标 sidecar 清理测试 |
 | `test-data\t2_test_backup_portable.py` | 7 KB | zip/CRC/SQLite 副本/`--keep` 测试 |
@@ -612,6 +613,80 @@ TEST_EXIT=0
 > 测试环境有并行打包/启动活动时可能观察到额外 launcher start；本工具只按当前
 > root 的完整路径过滤并循环清理，最终状态仍为 0 便携进程，原版不受影响。
 
+### 3.9 Stop-OpenCode.bat（双击包装）+ D:/F:/fresh6
+
+`Stop-OpenCode.bat`（项目根、D:/F: 包根、fresh6 各一份）内容：
+
+```bat
+@echo off
+setlocal
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\Stop-Portable.ps1" %*
+set "CODE=%ERRORLEVEL%"
+if not "%CODE%"=="0" pause
+endlocal & exit /b %CODE%
+```
+
+- 项目根运行：`%~dp0tools\Stop-Portable.ps1` → Stop-Portable 自动找
+  `OpenCode-Portable`；包根运行：`<root>\tools\Stop-Portable.ps1` → 根为包目录。
+- `%*` 透传 `-WhatIf` 等参数；失败 pause，成功不 pause。
+- 三处 bat SHA256 均为
+  `BF4FEAEFAB72587BBE94B093F85EEF36908C87792A619393F2F5EEE99432104E`。
+
+**D: 包实测**（`test-data\t2-stop-bat-D.log`）：
+
+```text
+bat hash=BF4FEAEF...
+launcher PID=28472
+service ready: port=28895 pid=27916; portable processes=6
+[Stop-Portable] ... service stop helper exit code: 0
+{ status: "stopped", remaining: [], cleanup_rounds: 2, duration_seconds: 16.349 }
+Stop-OpenCode.bat exit=0
+after 2s: portable processes=0; port 28895 listening=False; original processes=7
+port 28894 listening (PID 24960); 28895 not listening
+PASS
+D_TEST_EXIT=0
+```
+
+**F: 包实测**（`test-data\t2-stop-bat-F.log`）：
+
+```text
+bat hash=BF4FEAEF...
+launcher PID=2832
+service ready: port=28895 pid=29260; portable processes=6
+[Stop-Portable] ... service stop helper exit code: 0
+{ status: "stopped", remaining: [], cleanup_rounds: 2, duration_seconds: 14.597 }
+Stop-OpenCode.bat exit=0
+after 2s: portable processes=0; port 28895 listening=False; original processes=7
+port 28894 listening (PID 24960); 28895 not listening
+PASS
+F_TEST_EXIT=0
+```
+
+测试脚本在结束后清理了 D:/F: 的运行期目录（仅保留 `data\config` 与 `data\data` 中的
+DB/config），未手工改 DB/config，未产生 `debug.log`。
+
+**fresh6 构建**：
+
+```powershell
+powershell -File build.ps1 -PortableDir test-portable\fresh6
+# exit=0, 18.2s
+# support files installed: tools=6 docs=3 README.md Stop-OpenCode.bat
+# checksums written: ...\fresh6\SHA256SUMS.txt (111 files)
+```
+
+验证：
+
+```text
+fresh6 Stop-OpenCode.bat=True; tools/Stop-Portable.ps1=True
+resources/opencode-cli.version=2.5.1
+SHA256SUMS lines=111; bad=0
+包含 Stop-OpenCode.bat / tools/Stop-Portable.ps1 / README.md
+```
+
+D:/F: 两个包重建后的 `SHA256SUMS.txt` 均为 **111 行 / 0 bad**，包含
+`Stop-OpenCode.bat`（排除 data/backup/__pycache__/pyc）。日志：
+`test-data\t2-fresh6-build.log`。
+
 ## 4. 复现命令汇总
 
 ```powershell
@@ -660,11 +735,20 @@ $env:PATH=$oldPath
 powershell -NoProfile -ExecutionPolicy Bypass -File test-data\t2_test_stop_portable.ps1
 
 # 手动：
-Start-Process OpenCode-Portable\OpenCodeStart.exe
+Start-Process OpenCode-Portable\OpenCode.exe
 # 等待 data\home\.local\state\opencode\service.json 且 /api/info 可访问
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.ps1
 # portable Desktop/CLI -> 0；原版进程不变
+
+# 5d) Stop-OpenCode.bat 双击包装：D:/F: 各启动一次、Stop、断言 0 进程/28895
+powershell -NoProfile -ExecutionPolicy Bypass -File test-data\t2_test_stop_bat.ps1 `
+  -Root D:\code\opencode-portable\OpenCode-Portable
+powershell -NoProfile -ExecutionPolicy Bypass -File test-data\t2_test_stop_bat.ps1 `
+  -Root F:\OpenCode-Portable
+
+# 5e) fresh 构建（包含 Stop-OpenCode.bat；111 行校验）
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -PortableDir test-portable\fresh6
 
 # 6) 语法检查
 python -m py_compile tools\migrate.py tools\backup_original.py tools\backup_portable.py
@@ -730,6 +814,11 @@ $t=$null;$e=$null;[System.Management.Automation.Language.Parser]::ParseFile(
     service stop 的 15s 超时分支、权限不足导致 `Path` 读取失败的分支仍未人为制造；
     失败时会继续/明确报错，不会按名称全局杀进程。测试环境有并行打包/启动活动时
     可能观察到额外 launcher start；有界循环会继续清理，最终状态为 0。
+13. **Stop-OpenCode.bat**：只是 `Stop-Portable.ps1` 的包装，不含 taskkill；
+    失败 pause、成功不 pause。D:/F: 各实测一次（exit 0、0 残留、28895 不监听、
+    原版 7/7/28894 正常）；fresh6 构建包含该 bat，111 行校验 0 bad。
+    bat 位于项目根、D:/F: 包根和 fresh6；`build.ps1 Install-SupportFiles` 已加复制。
+    测试只清理运行期 data 目录，未手工改 DB/config；未执行 git 写操作。
 
 ---
 

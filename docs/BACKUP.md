@@ -260,6 +260,7 @@ robocopy "<root>\backup\program-<旧版本>-<时间戳>" "<root>" /MIR /XJ `
 移动/复制整个目录前，先在托盘退出；若仍有进程，运行：
 
 ```powershell
+# 也可以直接双击便携包根目录的 Stop-OpenCode.bat（等价于本脚本）
 # 从便携包根目录（默认 root = tools 的父目录）
 powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1

@@ -214,6 +214,13 @@ reviewer 新会话、只读，亲自跑命令。核心功能（启动/UI/历史/
 - 启动→Stop-Portable：exit 0、remaining 0、0 进程、28895 关闭；原版 28894/2.4.2、程序/config/注册表不变。
 - 结论：**可以交付 / 可以 push**。非阻塞：TEST_REPORT 历史段保留旧 hash；第五轮启动生成运行期 data（交付前已清理）。
 
+### 收尾：Stop-OpenCode.bat（2026-12-14）
+
+- 新增 `Stop-OpenCode.bat`（项目根/D:/F:/fresh6），双击调用 `tools\Stop-Portable.ps1`，支持 `%*` 参数；失败 pause，成功不 pause。
+- D:/F: 实测：启动 → 双击 bat → `exit 0`、`remaining=[]`、0 进程、28895 关闭；原版 28894/2.4.2 不受影响。
+- D:/F:/fresh6 `SHA256SUMS` 均为 **111 行、0 bad**，包含 `Stop-OpenCode.bat`；fresh6 从零构建 exit 0。
+- 启动器最终 `OpenCodeStart.exe` 5,138,944 / `4D2919AA...664E`；窗口首次 `IsWindowVisible=True`。
+
 ### 收尾修复（第二轮非阻塞项）
 
 - **Stop-Portable.ps1** 已加入 `tools/`：先停止当前 root 下的 `OpenCode-Desktop.exe`，再调用便携 `opencode-cli.exe service stop`，再有界循环清理残留 CLI；支持 `-WhatIf`。实测：最终包 6 进程 → 0，service stop exit 0，原版 28894/2.4.2 不受影响。

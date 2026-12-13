@@ -15,9 +15,10 @@ OpenCode-Portable\OpenCodeStart.exe
 - `OpenCodeStart.exe` 是便携启动器（Go，windowsgui，无控制台）。
 - `OpenCode-Desktop.exe` 是官方 2.5.1 主程序（仅改名，二进制内容未改）。
 - 数据在 `OpenCode-Portable\data\`，不要单独移动 `data` 或只复制程序文件。
-- 移动/复制文件夹前，先在托盘退出 OpenCode；若仍有后台进程，运行
-  `OpenCode-Portable\tools\Stop-Portable.ps1`（只停止该目录下的
-  `OpenCode-Desktop.exe`/`opencode-cli.exe`，不影响已安装的原版）。`-WhatIf` 只列出
+- 移动/复制文件夹前，先在托盘退出 OpenCode；若仍有后台进程，双击
+  `OpenCode-Portable\Stop-OpenCode.bat`（或运行
+  `OpenCode-Portable\tools\Stop-Portable.ps1`）。它只停止该目录下的
+  `OpenCode-Desktop.exe`/`opencode-cli.exe`，不影响已安装的原版。`-WhatIf` 只列出
   不停止。
 - 退出后如果后台还有 `opencode-cli.exe`，先结束该便携目录下的进程再移动/复制文件夹。
 
@@ -85,6 +86,7 @@ python tools\migrate.py --portable-root .\OpenCode-Portable --source-home $env:U
 
 ```powershell
 # 移动/复制整个便携目录前：先托盘退出；仍有进程则运行停止工具
+# 也可直接双击 OpenCode-Portable\Stop-OpenCode.bat（等价）
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.ps1
 

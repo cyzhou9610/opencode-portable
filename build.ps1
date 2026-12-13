@@ -9,8 +9,8 @@
       2. Extract the NSIS installer and its app-64.7z payload into build\extract.
       3. Verify app.asar package.json version and the OPENCODE_DESKTOP_TEST_ROOT hook.
       4. Copy the official program files and support files (tools, docs, portable
-         README) into OpenCode-Portable, rename the Electron executable to
-         OpenCode-Desktop.exe, and remove resources\app-update.yml.
+         README, Stop-OpenCode.bat) into OpenCode-Portable, rename the Electron
+         executable to OpenCode-Desktop.exe, and remove resources\app-update.yml.
       5. Patch the copied app.asar with a 14-byte equal-length change so the
          packaged build honors OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION=1.
       6. Build the Go launcher as OpenCode-Portable\OpenCodeStart.exe.
@@ -334,6 +334,10 @@ function Install-SupportFiles {
     if (-not (Test-Path -LiteralPath $PortableReadmeTemplate)) {
         throw "portable README template not found: $PortableReadmeTemplate"
     }
+    $stopBatSource = Join-Path $Root 'Stop-OpenCode.bat'
+    if (-not (Test-Path -LiteralPath $stopBatSource)) {
+        throw "Stop-OpenCode.bat not found: $stopBatSource"
+    }
 
     $destinationTools = Join-Path $PortableDir 'tools'
     $destinationDocs = Join-Path $PortableDir 'docs'
@@ -346,10 +350,11 @@ function Install-SupportFiles {
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed for docs with exit code $LASTEXITCODE" }
 
     Copy-Item -LiteralPath $PortableReadmeTemplate -Destination (Join-Path $PortableDir 'README.md') -Force
+    Copy-Item -LiteralPath $stopBatSource -Destination (Join-Path $PortableDir 'Stop-OpenCode.bat') -Force
 
     $toolCount = @(Get-ChildItem -LiteralPath $destinationTools -Recurse -File -Force).Count
     $docCount = @(Get-ChildItem -LiteralPath $destinationDocs -Recurse -File -Force).Count
-    Write-Host "support files installed: tools=$toolCount docs=$docCount README.md"
+    Write-Host "support files installed: tools=$toolCount docs=$docCount README.md Stop-OpenCode.bat"
 }
 
 function Set-AsarProtocolPatch {
