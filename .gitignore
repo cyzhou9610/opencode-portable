@@ -1,0 +1,34 @@
+# Large / generated artifacts (rebuild with build.ps1)
+/build/downloads/
+/build/extract/
+/build/work/
+/build/tools/
+/source/
+/test-data/
+/test-portable/
+/test-tools/
+/backup/
+/OpenCode-Portable/
+
+# Binaries and archives
+*.exe
+*.dll
+*.7z
+*.zip
+*.asar
+*.node
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editor/OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
