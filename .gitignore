@@ -16,6 +16,11 @@
 *.7z
 *.zip
 !dist/OpenCodePortableMaker.zip
+
+# install.bat extraction directory
+/_maker/
+/_maker.zip
+
 *.asar
 *.node
 *.db
