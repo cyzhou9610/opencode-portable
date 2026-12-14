@@ -145,9 +145,13 @@ python -c "import zipfile; z=zipfile.ZipFile(r'<root>\backup\portable-20261213.z
 
 ## 3. 升级便携版程序
 
-工具：`tools/Update-Portable.ps1`
+工具：`tools/Update-Portable.ps1`；**双击入口**：包根 `Update-OpenCode.bat`。
 
 ```powershell
+# 最简单：双击便携包根目录的 Update-OpenCode.bat（先 Stop-Portable，再升级；
+# 成功/失败都会 pause；失败自动回滚）
+# 或命令行（参数可透传：-Version 2.5.1 -Installer ... -Force）
+
 # 在便携包根目录运行（默认 root = tools 的父目录，即使携根）
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
 
@@ -162,6 +166,11 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
   -PortableRoot D:\OpenCode-Portable -Force
 ```
+
+> `Update-OpenCode.bat` 只调用现有 `Stop-Portable.ps1` 和 `Update-Portable.ps1`：
+> 先 best-effort 停止当前目录进程，再升级；不 taskkill、不全局杀进程。升级需要
+> Node.js 和 7-Zip；升级前建议 `backup_portable.py` 备份 data；补丁失败/无 Node
+> 会自动回滚到升级前程序备份。成功和失败都会 pause，退出码透传。
 
 参数：
 

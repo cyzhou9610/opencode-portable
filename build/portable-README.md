@@ -115,7 +115,11 @@ build.ps1 会校验该表达式唯一匹配；找不到或多于一处时构建�
 
 ## 升级程序（保留 data）
 
-在便携包根目录运行（默认 root = `tools` 的父目录，即本目录）：
+**最简单：双击便携包根目录的 `Update-OpenCode.bat`**。它会先调用
+`tools\Stop-Portable.ps1`（best effort），再调用 `tools\Update-Portable.ps1`；
+结束时会 pause 显示版本/错误，退出码透传。成功和失败都会停住，方便查看结果。
+
+也可以命令行运行（默认 root = `tools` 的父目录，即本目录）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
@@ -127,13 +131,15 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Update-Portable.ps1
 ```
 
+- 双击 bat 支持透传参数（命令行）：`Update-OpenCode.bat -Version 2.5.1 -Force`。
 - `-PortableRoot` 可显式指定；`-Version` 默认 2.5.1；`-Force` 用于同版本重装。
 - 升级前先备份 data：`python tools\backup_portable.py --verify --keep 5`
 - 脚本会先备份当前程序文件，替换程序文件后**自动调用 `tools\patch-asar.js`** 对新
   `app.asar` 打 14 字节补丁，检查大小不变且 `--check` 为 `PATCHED`，再删除
-  `app-update.yml`、重建 `SHA256SUMS.txt`。补丁失败或没有 Node.js 会回滚。
+  `app-update.yml`、重建 `SHA256SUMS.txt`。补丁失败或没有 Node.js 会回滚到升级前程序备份。
 - 升级需要 Node.js（仅升级时）和 7-Zip；运行时不需要 Node。
-- 检测到本便携目录有进程运行时会拒绝升级，不会杀进程。
+- 检测到本便携目录有进程运行时会拒绝升级，不会杀进程；`Update-OpenCode.bat` 会先尝试
+  用 `Stop-Portable.ps1` 安全停止。
 
 ## 已知限制与风险
 

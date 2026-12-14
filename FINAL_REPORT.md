@@ -18,9 +18,9 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 | 便携版完整目录 | `OpenCode-Portable\`（约 2.4 GB，含迁移数据） |
 | 启动器源码 | `PortableLauncher\main.go`、`main_test.go`、`build.ps1` |
 | 构建脚本 | `build.ps1`、`build\patch-asar.js` |
-| 迁移/备份/升级工具 | `tools\migrate.py`、`backup_original.py`、`backup_portable.py`、`Update-Portable.ps1`、`patch-asar.js` |
+| 迁移/备份/升级工具 | `tools\migrate.py`、`backup_original.py`、`backup_portable.py`、`Update-Portable.ps1`、`Stop-Portable.ps1`、`patch-asar.js`；根目录 `Stop-OpenCode.bat`、`Update-OpenCode.bat` |
 | 文档 | `README.md`、`docs\MIGRATION.md`、`docs\BACKUP.md`、`VERSIONS.md`、`TEST_PLAN.md` |
-| 校验和 | `OpenCode-Portable\SHA256SUMS.txt`（111 行，程序/工具/文档/Stop-OpenCode.bat） |
+| 校验和 | `OpenCode-Portable\SHA256SUMS.txt`（112 行，程序/工具/文档/两个 bat） |
 | 测试报告 | `TEST_REPORT.md`（含 reviewer 复验） |
 | 工作日志 | `build\WORKLOG-T1.md`、`docs\WORKLOG-T2.md` |
 
@@ -52,8 +52,9 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 | 隔离 | handle64 对原版路径 NO_MATCHES |
 | 原版保护 | 程序/配置 hash 与基线一致；DB integrity ok；注册表指回原版 |
 | 注册表 | 最终包启动后 opencode 协议仍指原版；便携路径 0 次 |
-| 停止工具 | `Stop-Portable.ps1` 实测 6 进程 → 0，service stop exit 0，原版 28894/2.4.2 不受影响；`-WhatIf` 不停止 |
-| 从零构建 | `build.ps1 -PortableDir test-portable\fresh6` exit 0：launcher OpenCodeStart 4D29、asar PATCHED、tools 6（含 Stop 8583）/docs 3/README 9386/VERSIONS/Stop-OpenCode.bat 齐全、SHA256SUMS 111 行 0 bad |
+| 停止工具 | `Stop-Portable.ps1` / `Stop-OpenCode.bat` 实测 6 进程 → 0，service stop exit 0，原版 28894/2.4.2 不受影响；`-WhatIf` 不停止 |
+| 升级工具 | `Update-OpenCode.bat` / `Update-Portable.ps1`：D:/F: 无参数 up-to-date exit 0；副本 `-Force` 真实升级 exit 0、asar PATCHED、data/launcher 保留、SHA 112 行 0 bad |
+| 从零构建 | `build.ps1 -PortableDir test-portable\fresh7` exit 0：launcher OpenCodeStart 4D29、asar PATCHED、tools 6（含 Stop 8583）/docs 3/README 9386/VERSIONS/两个 bat 齐全、SHA256SUMS 112 行 0 bad |
 
 ## 5. 测试事故与恢复
 
@@ -79,6 +80,7 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 - 第四轮（FAIL→修复）：README 模板仍旧、fresh-build2 Stop 旧版、文档停止顺序旧；已同步模板/fresh-build3 并修文档。
 - 第五轮（PASS）：模板/fresh-build3/最终包 README 三处 `9386E1CC...`；fresh3 Stop `8583419C.../11,506`；两个包 SHA256SUMS 110 行 0 bad；最终包 486 sessions/integrity ok；启动→Stop-Portable exit 0/0 进程/28895 关闭；原版程序/config/注册表/28894 2.4.2 不变。无硬失败。
 - 收尾（关闭 bat）：新增 `Stop-OpenCode.bat`（双击关闭，包装 Stop-Portable.ps1）。D:/F:/fresh6 实测启动→双击 bat 停止：exit 0、0 残留、28895 关闭、原版 28894/2.4.2 不受影响；两个包 SHA256SUMS 111 行 0 bad。
+- 收尾（升级 bat）：新增 `Update-OpenCode.bat`（先 Stop-Portable，再 Update-Portable，成功/失败 pause）。D:/F: 无参数 up-to-date exit 0；副本 `-Force` 真实升级 exit 0、asar PATCHED、data/launcher 保留；D:/F:/fresh7 SHA 112 行 0 bad（含两个 bat）。
 - 启动器最终：`OpenCodeStart.exe` 5,138,944 / `4D2919AA...664E`；D/F/fresh5 窗口首次 `IsWindowVisible=True`。
 - 非阻塞：TEST_REPORT 历史段保留旧 hash `3CB14060...`（明确标注历史）；第五轮启动测试在最终 data 生成运行期目录（交付前清理）。
 

@@ -35,6 +35,10 @@
   `$PSScriptRoot` 为空，原写法会报 `Split-Path ... 空字符串`。已改为
   `-PortableRoot = $null`，在脚本体内解析：脚本在 `<root>\tools` 时取父目录；在项目根
   `tools` 时自动找 `OpenCode-Portable`；找不到再报错。见 §3.5c。
+- 新增 `Update-OpenCode.bat`：双击升级入口。先 best-effort 调用
+  `tools\Stop-Portable.ps1`，再调用 `tools\Update-Portable.ps1 %*`；成功/失败都
+  pause，退出码透传；不 taskkill。已复制 D:/F: 包根；`build.ps1` fresh 构建会复制。
+  见 §3.10。
 - 新增 `Stop-OpenCode.bat`：双击安全停止便携版（内部只调用
   `tools\Stop-Portable.ps1`，支持 `-WhatIf` 等参数透传；失败 pause、成功不 pause）。
   已复制到 D:/F: 包根；`build.ps1` 的 `Install-SupportFiles` 会在 fresh 构建时复制。
@@ -78,9 +82,10 @@
 | `tools\patch-asar.js` | 89 行 / 3 KB | 构建/升级共用的 14 字节 app.asar 协议注册补丁；同时复制到 `OpenCode-Portable\tools\patch-asar.js` |
 | `tools\Stop-Portable.ps1` | 335 行 / 11 KB | 安全停止当前便携 root 下的 Desktop/CLI：先 Desktop，再 `opencode-cli service stop`，最后 15s 有界清理；`-WhatIf`、already-stopped；同时复制到 `OpenCode-Portable\tools` |
 | `Stop-OpenCode.bat` | 6 行 / 188 B | 双击包装：调用 `%~dp0tools\Stop-Portable.ps1 %*`；失败 pause、成功退出；项目根/D:/F: 包根均有 |
-| `build.ps1` | 557 行 / 23 KB | `Install-SupportFiles` 新增复制 `Stop-OpenCode.bat` 到 `$PortableDir`，fresh 构建包含 |
+| `Update-OpenCode.bat` | 18 行 / 672 B | 双击升级：先 Stop-Portable（best effort），再 Update-Portable `%*`；始终 pause，退出码透传；项目根/D:/F:/fresh7 均有 |
+| `build.ps1` | 563 行 / 23 KB | `Install-SupportFiles` 复制两个 bat 到 `$PortableDir`，fresh 构建包含 |
 | `docs\MIGRATION.md` | 129 行 / 11 KB | 路径映射、DB 一致性、service 排除、附件/worktree 选项、命令、校验、限制 |
-| `docs\BACKUP.md` | 188 行 / 16 KB | 原版备份、便携备份、恢复、升级前备份、默认 root 解析、asar 补丁、停止工具/bat、回滚 |
+| `docs\BACKUP.md` | 191 行 / 16 KB | 原版备份、便携备份、恢复、升级前备份、默认 root 解析、asar 补丁、停止工具/bat、升级 bat、回滚 |
 | `test-data\t2_test_migrate.py` | 430 行 / 18 KB | 合成源迁移测试（dry-run/实际/force/schema/service 排除/attachments/worktree） |
 | `test-data\t2_test_wal.py` | 4 KB | 活 WAL 源快照 + 目标 sidecar 清理测试 |
 | `test-data\t2_test_backup_portable.py` | 7 KB | zip/CRC/SQLite 副本/`--keep` 测试 |
@@ -687,6 +692,85 @@ D:/F: 两个包重建后的 `SHA256SUMS.txt` 均为 **111 行 / 0 bad**，包含
 `Stop-OpenCode.bat`（排除 data/backup/__pycache__/pyc）。日志：
 `test-data\t2-fresh6-build.log`。
 
+### 3.10 Update-OpenCode.bat（双击升级包装）
+
+`Update-OpenCode.bat`（项目根、D:/F: 包根、fresh7 各一份）行为：
+
+1. `powershell ... "%~dp0tools\Stop-Portable.ps1"`（best effort；失败打印但继续）。
+2. `powershell ... "%~dp0tools\Update-Portable.ps1" %*`（透传 `-Version/-Installer/-Force`）。
+3. 成功/失败都打印结果并 `pause`，`exit /b` 透传 Update 的退出码；不含 taskkill。
+
+bat SHA256：`6D6F65EBF708D492170DBC1846798DB1B78D499D9B853A1E05B298C237D72AF5`。
+
+**D:/F: 包无参数（不实际升级）**：
+
+```powershell
+cmd /c "echo. | Update-OpenCode.bat"
+```
+
+D:
+
+```text
+[Stop-Portable] already-stopped
+[Update-Portable] current version: 2.5.1; target version: 2.5.1
+{ "status": "up-to-date", "version": "2.5.1", ... }
+[Update-OpenCode] SUCCESS
+D_UPDATE_BAT_EXIT=0
+```
+
+F: 同样 `already-stopped` → `up-to-date` → `SUCCESS`，`F_UPDATE_BAT_EXIT=0`。
+（`echo. |` 只是自动化时给 `pause` 送一个回车。）
+
+**副本真实升级**：把 D 包程序/支持文件复制到
+`test-data\t2-update-bat-copy`（不含 data/backup），写入 data auth/config/假 DB 标记，
+并把 `build\tools` 加入子进程 PATH 提供 7-Zip；运行：
+
+```powershell
+cmd /c "echo. | Update-OpenCode.bat -Version 2.5.1 -Force -Installer D:\code\opencode-portable\build\downloads\opencode-desktop-win-x64-v2.5.1.exe"
+```
+
+结果：
+
+```text
+COPY_UPGRADE_EXIT=0
+previous_version: 2.5.1
+version: 2.5.1
+backup_path: ...\backup\program-2.5.1-20261214-000556
+app_asar_patch: PATCHED
+app_asar_official_sha256: afd79a2f...
+app_asar_patched_sha256: 1564644d... size=256552764
+app_update_yml_removed: true
+duration_seconds: 29.698
+```
+
+独立复核：
+
+```text
+resources\opencode-cli.version = 2.5.1
+node tools\patch-asar.js ...\app.asar --check => PATCHED ... size=256552764
+resources\app-update.yml 不存在
+OpenCodeStart.exe hash 前后一致（4D2919AA...）
+data auth/config/db 标记 hash 前后一致（815D1A04.../B150FB4C.../EE7818DA...）
+SHA256SUMS.txt = 112 行，逐行校验 bad=0
+包含 Stop-OpenCode.bat 和 Update-OpenCode.bat
+```
+
+> 副本根没有内置 7z；测试用 PATH 提供 `build\tools\7z.exe`。真实升级同样需要
+> Node.js + 7-Zip，文档已注明。
+
+**fresh7 构建**：
+
+```powershell
+powershell -File build.ps1 -PortableDir test-portable\fresh7
+# exit=0, 19.3s
+# support files installed: tools=6 docs=3 README.md Stop-OpenCode.bat Update-OpenCode.bat
+# checksums written: ...\fresh7\SHA256SUMS.txt (112 files)
+```
+
+验证：两个 bat 均存在；`SHA256SUMS.txt` 112 行、bad=0；`Stop-OpenCode.bat` /
+`Update-OpenCode.bat` 行均存在。日志：`test-data\t2-fresh7-build.log`、
+`test-data\t2-update-bat-copy.log`。
+
 ## 4. 复现命令汇总
 
 ```powershell
@@ -749,6 +833,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File test-data\t2_test_stop_bat.p
 
 # 5e) fresh 构建（包含 Stop-OpenCode.bat；111 行校验）
 powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -PortableDir test-portable\fresh6
+
+# 5f) Update-OpenCode.bat 双击升级：D:/F: 无参数（仅 Stop + up-to-date）
+cmd /c "echo. | Update-OpenCode.bat"   # 在 D 或 F 包根执行
+
+# 5g) 副本真实升级（需要 7-Zip/Node；测试把 build\tools 加入 PATH）
+# 见 test-data\t2-update-bat-copy 与 test-data\t2-update-bat-copy.log
+
+# 5h) fresh 构建（包含两个 bat；112 行校验）
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -PortableDir test-portable\fresh7
 
 # 6) 语法检查
 python -m py_compile tools\migrate.py tools\backup_original.py tools\backup_portable.py
@@ -819,6 +912,11 @@ $t=$null;$e=$null;[System.Management.Automation.Language.Parser]::ParseFile(
     原版 7/7/28894 正常）；fresh6 构建包含该 bat，111 行校验 0 bad。
     bat 位于项目根、D:/F: 包根和 fresh6；`build.ps1 Install-SupportFiles` 已加复制。
     测试只清理运行期 data 目录，未手工改 DB/config；未执行 git 写操作。
+14. **Update-OpenCode.bat**：先 Stop-Portable（best effort），再 Update-Portable `%*`；
+    成功/失败都 pause，退出码透传，不含 taskkill。D:/F: 无参数均 up-to-date/exit 0；
+    副本 `-Version 2.5.1 -Force -Installer ...` 实际升级成功（PATCHED、data/launcher
+    保留、112 行 0 bad）；fresh7 包含两个 bat、112 行 0 bad。升级需要 Node.js + 7-Zip；
+    测试副本不在包内带 7z，使用 PATH 提供。真实升级前仍应备份 data。
 
 ---
 

@@ -83,6 +83,9 @@ python tools\migrate.py --portable-root .\OpenCode-Portable --source-home $env:U
 ## 备份与升级
 
 `backup_portable.py` 用于备份便携 data；`Update-Portable.ps1` 用于升级程序（保留 data）。
+升级最简单的方式是双击 `OpenCode-Portable\Update-OpenCode.bat`：它先安全停止便携进程，
+再运行 Update-Portable，成功/失败都会 pause 显示结果。升级需要 Node.js 和 7-Zip
+（仅升级时）；失败会自动回滚到升级前程序备份。升级前建议先备份 data。
 
 ```powershell
 # 移动/复制整个便携目录前：先托盘退出；仍有进程则运行停止工具
@@ -93,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.p
 # 备份便携数据（建议升级前先做）
 python tools\backup_portable.py --verify --keep 5
 
-# 在项目根目录：显式运行便携包 tools 下的脚本（默认自动找同目录 OpenCode-Portable）
+# 双击 OpenCode-Portable\Update-OpenCode.bat，或命令行（可透传 -Version/-Force 等）
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Update-Portable.ps1
 
 # 项目根 tools（本仓库布局）也可无参数运行，会自动找 .\OpenCode-Portable
