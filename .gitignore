@@ -15,6 +15,7 @@
 *.dll
 *.7z
 *.zip
+!dist/OpenCodePortableMaker.zip
 *.asar
 *.node
 *.db

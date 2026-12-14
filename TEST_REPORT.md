@@ -223,6 +223,15 @@ reviewer 新会话、只读，亲自跑命令。核心功能（启动/UI/历史/
 - D:/F:/fresh7 `SHA256SUMS` 均为 **112 行、0 bad**，包含两个 bat；fresh7 从零构建 exit 0。
 - 启动器最终 `OpenCodeStart.exe` 5,138,944 / `4D2919AA...664E`；窗口首次 `IsWindowVisible=True`。
 
+### 收尾：一键制作器 `maker\init.bat`（2026-12-14）
+
+- `maker\init.bat` 无 installer 时自动下载官方 2.5.1（277,937,808 B / `439BABEE...CE45`），7-Zip 解包、改名、14 字节补丁、放启动器/工具、建 data、生成 SHA；不需要 Node/Go。
+- fresh 输出：版本 2.5.1、asar PATCHED、OpenCodeStart 4D29、`SHA256SUMS` 112 行 0 bad、0 sessions、窗口可见、Stop 0 进程。
+- `-DataFrom OpenCode-Portable`：486 sessions、integrity ok、窗口可见、Stop 0 进程。
+- 最小 PATH（仅 System32/Windows）运行 maker：exit 0、112 行 0 bad。
+- `dist\OpenCodePortableMaker.zip`：3,340,458 B / SHA256 `B024A1DB4299D47A5E630BC70F54BDD83FCBAA3C590EA44C57930614A27522F1`，含 `init.bat`/Make-Portable/payload/7z。
+- 当前最终包/模板/payload README 已更新为 `985126324F3604C86D087D9F730C99E3D26B276200289790806094051598D98E`（含 Stop/Update 文档）。
+
 ### 收尾修复（第二轮非阻塞项）
 
 - **Stop-Portable.ps1** 已加入 `tools/`：先停止当前 root 下的 `OpenCode-Desktop.exe`，再调用便携 `opencode-cli.exe service stop`，再有界循环清理残留 CLI；支持 `-WhatIf`。实测：最终包 6 进程 → 0，service stop exit 0，原版 28894/2.4.2 不受影响。

@@ -19,6 +19,7 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 | 启动器源码 | `PortableLauncher\main.go`、`main_test.go`、`build.ps1` |
 | 构建脚本 | `build.ps1`、`build\patch-asar.js` |
 | 迁移/备份/升级工具 | `tools\migrate.py`、`backup_original.py`、`backup_portable.py`、`Update-Portable.ps1`、`Stop-Portable.ps1`、`patch-asar.js`；根目录 `Stop-OpenCode.bat`、`Update-OpenCode.bat` |
+| 一键制作器 | `maker\init.bat`（主入口）、`Make-Portable.bat`、`Make-Portable.ps1`、`payload\`、`tools\7z.exe`；发布包 `dist\OpenCodePortableMaker.zip`（3,340,458 bytes / SHA256 `B024A1DB...22F1`） |
 | 文档 | `README.md`、`docs\MIGRATION.md`、`docs\BACKUP.md`、`VERSIONS.md`、`TEST_PLAN.md` |
 | 校验和 | `OpenCode-Portable\SHA256SUMS.txt`（112 行，程序/工具/文档/两个 bat） |
 | 测试报告 | `TEST_REPORT.md`（含 reviewer 复验） |
@@ -54,7 +55,8 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 | 注册表 | 最终包启动后 opencode 协议仍指原版；便携路径 0 次 |
 | 停止工具 | `Stop-Portable.ps1` / `Stop-OpenCode.bat` 实测 6 进程 → 0，service stop exit 0，原版 28894/2.4.2 不受影响；`-WhatIf` 不停止 |
 | 升级工具 | `Update-OpenCode.bat` / `Update-Portable.ps1`：D:/F: 无参数 up-to-date exit 0；副本 `-Force` 真实升级 exit 0、asar PATCHED、data/launcher 保留、SHA 112 行 0 bad |
-| 从零构建 | `build.ps1 -PortableDir test-portable\fresh7` exit 0：launcher OpenCodeStart 4D29、asar PATCHED、tools 6（含 Stop 8583）/docs 3/README 9386/VERSIONS/两个 bat 齐全、SHA256SUMS 112 行 0 bad |
+| 从零构建 | `build.ps1 -PortableDir test-portable\fresh7` exit 0：launcher OpenCodeStart 4D29、asar PATCHED、tools 6（含 Stop 8583）/docs 3/VERSIONS/两个 bat 齐全、SHA256SUMS 112 行 0 bad；当前 README 为 `985126...`（含 Stop/Update 文档） |
+| 一键制作器 | `maker\init.bat` 无 installer 自动下载官方 2.5.1、校验 SHA256、解包/补丁/启动器/数据骨架/SHA 全自动；fresh 输出 0 sessions，`-DataFrom` 输出 486 sessions/integrity ok；无 Node/Go 的最小 PATH 测试通过；maker zip 3.34MB |
 
 ## 5. 测试事故与恢复
 
@@ -81,6 +83,7 @@ Git 远端：`git@github.com:cyzhou9610/opencode-portable.git`
 - 第五轮（PASS）：模板/fresh-build3/最终包 README 三处 `9386E1CC...`；fresh3 Stop `8583419C.../11,506`；两个包 SHA256SUMS 110 行 0 bad；最终包 486 sessions/integrity ok；启动→Stop-Portable exit 0/0 进程/28895 关闭；原版程序/config/注册表/28894 2.4.2 不变。无硬失败。
 - 收尾（关闭 bat）：新增 `Stop-OpenCode.bat`（双击关闭，包装 Stop-Portable.ps1）。D:/F:/fresh6 实测启动→双击 bat 停止：exit 0、0 残留、28895 关闭、原版 28894/2.4.2 不受影响；两个包 SHA256SUMS 111 行 0 bad。
 - 收尾（升级 bat）：新增 `Update-OpenCode.bat`（先 Stop-Portable，再 Update-Portable，成功/失败 pause）。D:/F: 无参数 up-to-date exit 0；副本 `-Force` 真实升级 exit 0、asar PATCHED、data/launcher 保留；D:/F:/fresh7 SHA 112 行 0 bad（含两个 bat）。
+- 收尾（一键制作器）：新增 `maker\init.bat` / `Make-Portable.ps1`；无 installer 时自动下载官方 2.5.1、校验、解包、改名、打补丁、放启动器/工具、建 data、生成 SHA；`-DataFrom` 可复制 486 会话；无 Node/Go 测试通过。`dist\OpenCodePortableMaker.zip` 3,340,458 B / `B024A1DB...22F1`。
 - 启动器最终：`OpenCodeStart.exe` 5,138,944 / `4D2919AA...664E`；D/F/fresh5 窗口首次 `IsWindowVisible=True`。
 - 非阻塞：TEST_REPORT 历史段保留旧 hash `3CB14060...`（明确标注历史）；第五轮启动测试在最终 data 生成运行期目录（交付前清理）。
 

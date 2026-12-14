@@ -127,6 +127,26 @@ SHA256SUMS；检测到便携目录进程在运行会拒绝升级。升级需要 
 - 必须通过 `OpenCodeStart.exe` 启动；直接运行 `OpenCode-Desktop.exe` 不会设置便携环境。
 - 迁移的全局配置里 `mcp.servers.browse` 可能指向原机器绝对路径；换机器后如无该 exe，browse MCP 会失败，但不影响 Desktop/模型/会话/Skills。
 
+## 自动制作（Windows，无需 Node/Go）
+
+`maker\` 是独立的小工具包，只依赖 PowerShell、随包 7-Zip 和预编译启动器。
+
+1. 双击 **`maker\init.bat`**（`Make-Portable.bat` 是兼容别名）。无参数时自动从官方 CDN
+   下载 `opencode-desktop-win-x64.exe`（默认 2.5.1）到 `maker\downloads\`，校验官方
+   SHA256，然后解包、打 14 字节 asar 补丁、组装为 `maker\OpenCode-Portable\`。
+2. 也可指定本地安装包/输出目录：
+   ```bat
+   maker\init.bat -Installer D:\downloads\opencode-desktop-win-x64-v2.5.1.exe -OutputDir D:\OpenCode-Portable
+   ```
+3. 迁移现有便携数据（复制 `data\config` + `data\data`，保留会话/配置）：
+   ```bat
+   maker\init.bat -DataFrom D:\old\OpenCode-Portable -OutputDir D:\OpenCode-Portable-new -NoLaunch
+   ```
+4. 产物双击 **`OpenCodeStart.exe`** 启动；`Stop-OpenCode.bat` 安全停止；
+   `Update-OpenCode.bat` 升级程序文件。
+5. 分发包：`dist\OpenCodePortableMaker.zip`（含 `init.bat`、`Make-Portable.bat`、
+   `Make-Portable.ps1`、`payload\`、`tools\`，约 8 MB）。
+
 ## 许可
 
 官方 OpenCode Desktop 资源遵循其仓库 MIT 许可；启动器为本项目独立 Go 实现（参考了 MIT 许可的 PortableLauncher 思路，未复制其代码）。
