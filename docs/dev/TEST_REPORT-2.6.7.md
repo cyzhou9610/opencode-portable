@@ -23,14 +23,16 @@
 | `OpenCode-Desktop.dll` | 167,098,248 bytes，SHA256 `416C744C9722356DEE1B3168D9825300A37ED3525D3ED06838493D57AF6A4C1D`（官方 2.6.7 仅改名） |
 | `opencode-cli.exe` | 273,401,224 bytes，SHA256 `28499B3E75EACB560F2C0DDFA83426A74AA9341B5EE589416ADAF69CE6A229BB` |
 | `opencode-cli.version` | `2.6.7` |
-| `SHA256SUMS.txt` | 147 行，自检 0 bad（排除 data/backup/自身/pycache） |
+| `SHA256SUMS.txt` | 149 行，自检 0 bad（排除 data/backup/自身/pycache） |
 | `opencode.db` | SHA256 `F5BEB3A06CD85D3C9566C46C690F038A633B9427253087B7016F23EBBB8E7261`；`integrity_check=ok`；`session_v2=486`、`session_message=68,320`、`session_part=134,308`、`migration=80` |
-| `dist\OpenCodePortableMaker.zip` | 2,286,412 bytes，SHA256 `182FDD09600D9552C9BD1C2969F8F469CA1A909847C7C5CC0F0171595AD33F15`（16 entries） |
+| `dist\OpenCodePortableMaker.zip` | 2,293,850 bytes，SHA256 `AE881888F4584FDFEF5493E7A22C72DB09CA71F0464281B47DE4123129AA7098`（16 entries） |
 | 旧 2.5.1 备份 | `D:\code\opencode-portable\backup\OpenCode-Portable-2.5.1`；`F:\OpenCode-Portable-2.5.1` |
 
 ## 3. 第一轮独立 reviewer 验收（全量）
 
 测试对象为最终交付包（只读）的完整副本 `build\review-2.6.7\copy1`、`copy2`（中文+空格路径）等，证据保留在 `build\review-2.6.7\evidence\`。
+
+> 注：第 3/4 节为历史 reviewer 轮次记录，其中的 147 行 / 2,286,412 bytes / `182FDD...` / 16 entries 等均为当时历史值；当前最终值见第 2 节与第 5 节收尾条（149 行 / 2,293,850 bytes / `AE8818...` / 16 entries）。
 
 | 验收项 | 结果与关键证据 |
 | --- | --- |
@@ -52,7 +54,7 @@
 | 启动器修复 | PASS：`go test -count=1 -v ./...` 16/16 PASS；从源码重建 5,145,600 bytes / `E507...2B88`，三处副本一致，无旧 `0E8E196C` 引用；`TestQuarantineServiceRegistrationUsesUniqueNames`、`TestPrepareServicePortQuarantineFailureReturnsError` 通过；实机副本植入陈旧注册被隔离为 `service.json.stale-20261229T083509.409070200-11008`（纳秒+PID），新端口 28895、api 2.6.7、Stop exit 0/0 进程；隔离失败路径在启动 app 前 `fatal()` |
 | Update-Portable 修复 | PASS：副本含 dummy `tools\__pycache__\x.pyc`/`stray.pyc`，`-Force` exit 0（11.97s）；生成 backup 不含 data；前后 4367 文件仅 `SHA256SUMS.txt`/`VERSIONS.md` 变化 + backup 新增，data/launcher/tools/docs 全部未变；SHA 147 行 0 bad 且 pycache 条目 0；VERSIONS 与 maker 字段一致（Source commit/Installer URL/SHA/size/exe/dll/cli/launcher）；up-to-date、坏安装包、运行中拒绝、非便携根均符合预期；临时目录自动清理 |
 | 最终包完整性/隔离 | PASS：顶层 17 项齐全；各哈希/大小与 VERSIONS 一致；官方 stage 字节一致；SHA 147 0 bad；VERSIONS 与根相同；data 仅 config/data、无 service.json/运行期目录；DB `integrity ok`、486/68320/134308/80、SHA `F5BE...E7261`；旧 2.5.1 备份只读校验 75 migration；无 Electron/7z/asar 残留；文档一致 |
-| Maker zip/payload/repo | PASS：zip 2,286,412 bytes `182FDD09...D33F15` 与 dist README 一致，16 条目逐条与 maker 磁盘 hash 一致；`maker\payload\OpenCodeStart.exe` 已不被 gitignore 忽略；payload tools/docs/README 与仓库/最终包同步；`tests\t2_update_fixture.py` 改造后运行成功；`git status` 仅预期变更 + 4 个待提交新文件；无 scratch 误入 |
+| Maker zip/payload/repo | PASS（历史轮次当时值）：zip 2,286,412 bytes `182FDD09...D33F15` 与 dist README 一致，16 条目逐条与 maker 磁盘 hash 一致；`maker\payload\OpenCodeStart.exe` 已不被 gitignore 忽略；payload tools/docs/README 与仓库/最终包同步；`tests\t2_update_fixture.py` 改造后运行成功；`git status` 仅预期变更 + 4 个待提交新文件；无 scratch 误入 |
 | 原版保护/清理 | PASS：原版 exe `D61FB68E...74313`、asar `A708A3E7...D8E4B`、7 个 OpenCode + 1 个 CLI 进程 PID 不变；协议注册表指向原版；快捷方式无新增；最终包全程只读；scratch 删除、进程 0 |
 
 第二轮剩余非阻塞建议（纯文案/外观，不影响功能）：
@@ -63,10 +65,12 @@
 ## 5. 总控最终核验（D:/F: 双盘）
 
 - **F: 盘实测**：旧 `F:\OpenCode-Portable`（2.5.1）移至 `F:\OpenCode-Portable-2.5.1`；新 2.6.7 复制到 `F:\OpenCode-Portable`（4365 文件）。通过 `F:\OpenCode-Portable\OpenCodeStart.exe` 启动：Desktop 进程 `F:\OpenCode-Portable\OpenCode-Desktop.exe`、CLI 进程在 `F:\OpenCode-Portable\data\rune\data\rune-opencode\cli\2.6.7-x64-28499b3e75ea\`、端口 28895、`/api/info` 2.6.7 / path F:、窗口标题 `OpenCode`；`/api/session` 首页 50 条、首条 `ses_dd8af1327ffeDkPVQ31l8CakC9`；`Stop-Portable.ps1` exit 0 / 0 残留 / 28894 原版仍监听。
-- 清理 F: 运行期数据后：`data` 仅 `config`、`data`；DB SHA 仍 `F5BE...E7261`、integrity ok、486/68320/134308/migration80；`SHA256SUMS` 147 行 0 bad。
+- 清理 F: 运行期数据后：`data` 仅 `config`、`data`；DB SHA 仍 `F5BE...E7261`、integrity ok、486/68320/134308/migration80；`SHA256SUMS` 147 行 0 bad（F: 历史轮次当时值，本次未同步 F:；D: 当前 149 行）。
 - **D: 最终包**核验未被测试改动：`OpenCodeStart.exe` `E507...2B88`、DB `F5BE...E7261`、`data` 仅 config/data。
 - **原版基线**对照：`OpenCode.exe` `D61FB68E...74313`、`app.asar` `A708A3E7...D8E4B`、`~/.config/opencode/opencode.json` `5196E28B...FE10C2` 与基线一致；`HKCU\Software\Classes\opencode\shell\open\command` 仍为原版；28894 `/api/info` = 2.4.2 / pid 20864。
 - 总控自验 `docs`/SHA/DB 独立脚本与 artifact hash 全部一致；无测试进程残留。
+- **入口/脚本收尾（三 bat 设计，历史开发自测轮次；时长等为当时记录，当前最终值见下一条）**：根入口收敛为 `install.bat`（只初始化，始终以 `-NoLaunch` 调用 `Make-Portable.ps1`；已初始化且无参数只提示不重建）、`Restart-OpenCode.bat`（未运行直接启动；运行中先保存退出再启动）、`Stop-OpenCode.bat`（只停止，支持 `-WhatIf` 等透传）；同步到 `maker\payload` 与最终包 `OpenCode-Portable`，删除 `Update-OpenCode.bat`、`maker\init.bat`、`maker\Make-Portable.bat`、`Start-OpenCode.bat`。`tools\Stop-Portable.ps1` 增加优雅保存退出（`CloseMainWindow` → UI Automation 仅针对该 PID 点击 `background-notice-quit` → 超时才 `Stop-Process -Force`；JSON 增加 `stop_details`/`graceful`/`force_fallback`），新增 `tools\Restart-Portable.ps1`。在干净中文+空格路径 scratch 副本（最终包副本 486 会话 + 重建 zip 新包）、最小 PATH（仅 System32/Windows）下实测：`Restart-OpenCode.bat` 仓库根模式与便携根模式无运行实例时直接启动（`/api/info` 2.6.7、端口 28895、窗口 `OpenCode`、28894 仍 pid 20864）；运行中重启 exit 0（12.8–13.7s；首次退出提示经 UIA 自动点“退出” `graceful-uia-quit` 2.56s，再次退出 `graceful-close` 0.14s，`force_fallback=false`；旧 PID 全退、新 Desktop+CLI 启动；486 会话 DB `F5BE...E7261` 字节不变、integrity ok/486/68320/134308/80）；CLI-only 残留场景检测 1 进程并重启成功；`Stop-OpenCode.bat` 便携根/仓库根模式真实停止 exit 0 / 0 进程（首次 UIA 优雅、再次 `graceful-close`，`-WhatIf` 透传 exit 0 且不停止）；未初始化时三个 bat exit 1、中文提示、不建目录；已初始化无参 `install.bat` 仅提示不重建；重建 zip 全新初始化 `install.bat -Installer <本地 2.6.7> -OutputDir OpenCode-Portable` exit 0/13.4s（`_maker\Make-Portable.ps1` 解压、无 `init.bat`、不启动、包内仅 Restart/Stop bat、SHA 149 条），再 Restart/Stop 通过；`install.bat` 失败分支 exit 1。最终包：`SHA256SUMS.txt` 149 行 0 bad（文件 SHA256 `62967D904227824A3E606E6710775766BA52AD7214A7935DD1CDB0125C762ECA`），DB `F5BE...E7261`，data 仅 config/data，`VERSIONS.md` 根与包一致且 Notes 已更新为新三 bat 文案（SHA256 `649B307BF785D4E69467ED13001134A994E8EE5FC2F21B8700CDA0777AE81AEC`），launcher/官方文件 hash 未变，`dist\OpenCodePortableMaker.zip` 2,293,850 bytes / `AE88...7098` / 16 entries 与 maker payload 逐条一致。
+- **reviewer 复验阻塞项修复：CP936 控制台（ASCII bat + Entry-Message.ps1）**：上一轮 UTF-8 BOM bat 在默认 CP936 控制台仍失败（`'﻿@echo' 不是内部或外部命令`、命令回显、中文被拆行），当时只因测试控制台已被切到 CP65001 才看似正常。最终：`install.bat` + 根/payload/包 `Restart-OpenCode.bat`/`Stop-OpenCode.bat` 共 7 份 bat 全部为纯 ASCII、无 BOM、无 `chcp`、CRLF（字节均 <0x80，首行 `@echo off`；类型副本一致：install `BF33F17C...`、Restart `F8F79CFF...`、Stop `F23860D0...`）；新增 `tools\Entry-Message.ps1`（UTF-8 BOM PowerShell）输出中文 `install-already`/`not-initialized`/`init-done`/`init-failed`/`start-failed`/`stop-failed`，bat 用绝对路径 PS 回退调用，helper 缺失退回 ASCII 英文；`Restart-Portable.ps1`/`Make-Portable.ps1` 输出编码改为默认 OEM（CP936）。**在 `Start-Process cmd.exe` 新开的默认 CP936 控制台**（`chcp` 输出断言 936）+ 最小 PATH + 中文/空格 scratch，重定向输出按 CP936 解码：所有用例无 `not recognized`/`不是内部或外部命令`、无命令回显/`'﻿@echo'`、stderr 为空；已初始化 `install.bat` exit 0 三行中文完整且文件未变/0 进程；`Stop-OpenCode.bat`/`Restart-OpenCode.bat` 未初始化 exit 1 中文完整、不建目录；`install.bat` 失败分支 exit 1 且 `初始化失败（退出码 1）` 可读；重建 zip（16 entries、2,293,850 bytes、`AE881888...7098`）全新 init exit 0/14.6s（无 `init.bat`、仅 Restart/Stop bat、含 Entry-Message.ps1、不启动、SHA 149/0 bad）；`Restart-OpenCode.bat` 无实例启动 exit 0（API 2.6.7、端口 28895、窗口 `OpenCode`）、首次提示下重启 exit 0/16.8s（旧 PID 全退、新 PID 起、API 2.6.7）；新副本首次 `Stop-OpenCode.bat` 优雅 `graceful-uia-quit` 2.68s/`force_fallback=false`/exit 0/0 进程/DB `F5BE...E7261` 不变，`-WhatIf` exit 0/`what-if`/进程保留；`-Bogus` 失败分支 exit 1 且 `停止失败（退出码 1）` 可读。最终：SHA256SUMS 149 行 0 bad（文件 `62967D90...2ECA`）、VERSIONS 根==包 `649B...1AEC`、launcher `E507...2B88`、DB `F5BE...E7261` 未变、zip 16 entries 2,293,850 bytes `AE8818...7098`（0 mismatch）。
 
 ## 6. 未验证项 / 限制
 

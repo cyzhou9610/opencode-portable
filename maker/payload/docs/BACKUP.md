@@ -151,18 +151,26 @@ python -c "import zipfile; z=zipfile.ZipFile(r'<root>\backup\portable-20261229.z
 4. 确保 `data\data\opencode\opencode.db-wal` / `-shm` 不存在（zip 中本来就没有）；
    如存在旧 `data\config\opencode\service.json` / `data\state\opencode\service.json`
    来自其它副本，删除它们，让启动器重新选择端口并注册。
-5. 启动便携版，确认历史会话、配置、登录状态。
+5. 启动便携版（双击 `Restart-OpenCode.bat` 或 `OpenCodeStart.exe`），确认历史会话、
+   配置、登录状态。
+
+> 停止便携版用 `tools\Stop-Portable.ps1`；只想重启用 `Restart-OpenCode.bat`
+> （未运行时直接启动；运行中会先保存并优雅退出再重新启动）。
 
 ## 3. 升级便携版程序（2.6.7）
 
-工具：`tools\Update-Portable.ps1`；**双击入口**：包根 `Update-OpenCode.bat`。
+工具：`tools\Update-Portable.ps1`；**仓库根目录另可用 `install.bat -Force`** 刷新便携目录
+（只初始化、不启动，保留 `data`；升级其它版本用 `install.bat -Version <版本> -Force`）。
+升级前先停止便携版（启动/重启用 `Restart-OpenCode.bat`；单纯停止用包根/仓库根
+`Stop-OpenCode.bat`、`tools\Stop-Portable.ps1` 或托盘退出）。
 
 ```powershell
-# 最简单：双击便携包根目录的 Update-OpenCode.bat（先 Stop-Portable，再升级；
-# 成功/失败都会 pause；失败自动回滚）
-# 或命令行（参数可透传：-Version 2.6.7 -Installer ... -Force）
+# 最简单（仓库根目录）：只初始化/刷新、不启动、保留 data；完成后双击 Restart-OpenCode.bat 启动
+install.bat -Force
+# 或指定版本
+install.bat -Version 2.6.7 -Installer D:\downloads\opencode-desktop-win-x64-v2.6.7.exe -Force
 
-# 在便携包根目录运行（默认 root = tools 的父目录，即使携根）
+# 在便携包根目录运行（默认 root = tools 的父目录，即使携根；运行中会拒绝升级）
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
 
 # 从项目根目录运行（脚本在项目根 tools 时，默认自动找 .\OpenCode-Portable）
@@ -177,11 +185,12 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
   -PortableRoot D:\OpenCode-Portable -Force
 ```
 
-> `Update-OpenCode.bat` 只调用现有 `Stop-Portable.ps1` 和 `Update-Portable.ps1`：
-> 先 best-effort 停止当前目录进程，再升级；不 taskkill、不全局杀进程。
+> 升级前先运行 `tools\Stop-Portable.ps1`（或托盘退出）停止当前目录进程；
+> `Update-Portable.ps1` 检测到运行中会拒绝升级（不 taskkill、不全局杀进程），
+> `install.bat -Force` 会先备份/刷新程序与支持文件但保留 `data`。
 > 2.6.7 升级只需 PowerShell + 官方安装包（官方安装器 `--stage` 解包），
 > **不需要 Node.js、7-Zip 或 asar 补丁**。升级前建议 `backup_portable.py` 备份
-> data；失败会自动回滚到升级前程序备份。成功和失败都会 pause，退出码透传。
+> data；`Update-Portable.ps1` 失败会自动回滚到升级前程序备份。
 
 参数：
 
@@ -278,7 +287,8 @@ robocopy "<root>\backup\program-<旧版本>-<时间戳>" "<root>" /MIR /XJ `
 便携目录。移动或复制整个目录前，先在托盘退出；若仍有进程，运行：
 
 ```powershell
-# 也可以直接双击便携包根目录的 Stop-OpenCode.bat（等价于本脚本）
+# 最简单：双击包根或仓库根的 Stop-OpenCode.bat（等价于 tools\Stop-Portable.ps1；
+# 支持透传参数，例如 Stop-OpenCode.bat -WhatIf；失败时 pause 并返回退出码）
 # 从便携包根目录（默认 root = tools 的父目录）
 powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1 -WhatIf
 powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1
@@ -288,13 +298,20 @@ powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Stop-Portable.p
 
 # 显式指定根目录
 powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1 -PortableRoot D:\OpenCode-Portable
+
+# 只想重启（未运行则直接启动；运行中先保存退出再启动）
+# 双击 Restart-OpenCode.bat，或运行：
+powershell -ExecutionPolicy Bypass -File tools\Restart-Portable.ps1 -PortableRoot D:\OpenCode-Portable
 ```
 
 行为（顺序很重要，避免 Desktop 在 stop 期间重新拉起服务）：
 
 1. 解析便携根（规则同 `Update-Portable.ps1`，要求 `OpenCode-Desktop.exe` 存在）。
-2. **先停止**当前 root 下的 `OpenCode-Desktop.exe` / `opencode-desktop.exe`：
-   先尝试关闭主窗口，3s 内未退出则强制停止；最多循环 5s。
+2. **先优雅停止**当前 root 下的 `OpenCode-Desktop.exe` / `opencode-desktop.exe`：
+   先请求关闭主窗口并等待短暂时间；首次退出若出现“后台保持运行”提示，用 UI Automation
+   仅针对该 PID 点击提示中的“退出/Quit”（`background-notice-quit`）；仅当优雅退出超时
+   （约 10s）后进程仍存活时才回退 `Stop-Process -Force`。`stop_details` 记录每个进程的
+   方式（`graceful-close`/`graceful-uia-quit`/`force`）。
 3. Desktop 不再能重启服务后，用与启动器相同的 2.6 环境
    （`RUNE_DIRS_ROOT`、`XDG_DATA_HOME/CONFIG_HOME/CACHE_HOME/STATE_HOME`、
    `OPENCODE_CONFIG_DIR`、`OPENCODE_DISABLE_AUTOUPDATE=1`、
@@ -310,8 +327,19 @@ powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1 -PortableRoot D
 6. `-WhatIf` 只列出，不停止 Desktop、不运行 service stop。
 7. 最终 0 进程 → exit 0；仍有残留 → exit 1 并打印 remaining。
    没有匹配进程时输出 `already-stopped` 并 exit 0；解析/权限失败会明确报错。
-8. stdout 输出 JSON（`status`、`portable_root`、`processes`、`stopped`、`remaining`、
-   `service_stop`、`cleanup_rounds`、`duration_seconds`）。
+8. stdout 输出 JSON（`status`、`portable_root`、`processes`、`stopped`、`stop_details`、
+   `graceful`、`force_fallback`、`remaining`、`service_stop`、`cleanup_rounds`、
+   `duration_seconds`）。
+
+`Restart-Portable.ps1` / `Restart-OpenCode.bat` 行为：
+
+1. 解析便携根并校验 `OpenCodeStart.exe` / `OpenCode-Desktop.exe` 存在；否则报错 exit 1。
+2. 检测当前 root 下是否有 `OpenCode-Desktop`/`opencode-desktop`/`opencode-cli` 进程。
+3. 没有进程：以 root 为工作目录启动 `OpenCodeStart.exe`，exit 0。
+4. 有进程：打印“正在保存并退出”，在子 PowerShell 进程中运行
+   `tools\Stop-Portable.ps1 -PortableRoot <root>`（捕获退出码、抑制其详细 JSON）；
+   只有退出码为 0 且 root 下剩余进程为 0 时，才重新启动 `OpenCodeStart.exe` 并 exit 0；
+   否则打印错误、**不**启动新实例、exit 1。
 
 ## 5. 限制
 

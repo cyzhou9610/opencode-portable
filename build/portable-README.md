@@ -9,15 +9,25 @@
 
 ## 快速开始
 
-双击 `OpenCodeStart.exe`。
+**双击本目录的 `Restart-OpenCode.bat`**（仓库根目录也有同名文件，会自动定位到
+`OpenCode-Portable\`）：
 
-`OpenCodeStart.exe` 是便携启动器（Go 编写，windowsgui，无控制台窗口）；它为本进程的
-子进程设置便携环境变量并启动 `OpenCode-Desktop.exe`（由官方 `opencode-desktop.exe`
-改名，加载同目录同名的 `.dll`，即由官方 `opencode-desktop.dll` 改名的
-`OpenCode-Desktop.dll`）。
+- **没有正在运行的实例**：直接启动 `OpenCodeStart.exe`。
+- **已有实例在运行**：先“保存并退出”，再重新启动。退出过程是优雅的：先请求关闭主窗口；
+  首次退出时官方会弹出“OpenCode 会在后台保持运行”的提示，脚本会用 UI Automation 仅针对
+  该进程点击其中的“退出/Quit”按钮（AutomationId `background-notice-quit`），然后以完整
+  2.6 环境执行 `opencode-cli.exe service stop` 停止后台服务；只有优雅退出超时后仍存活才
+  回退到 `Stop-Process -Force`。等本目录下进程全部退出后，再重新启动 `OpenCodeStart.exe`。
+  数据、会话和配置都会保留。若旧实例停止失败（退出码非 0 或仍有残留进程），会报错并
+  **不**启动新实例。
+- 也可以直接运行 `OpenCodeStart.exe`（未运行时）启动。`OpenCodeStart.exe` 是便携启动器
+  （Go 编写，windowsgui，无控制台窗口）；它为本进程的子进程设置便携环境变量并启动
+  `OpenCode-Desktop.exe`（由官方 `opencode-desktop.exe` 改名，加载同目录同名的 `.dll`，
+  即由官方 `opencode-desktop.dll` 改名的 `OpenCode-Desktop.dll`）。
 
-**必须通过 `OpenCodeStart.exe` 启动。** 直接运行 `OpenCode-Desktop.exe` 不会设置便携
-环境，可能写入真实用户目录，并连接或干扰已安装的原版 OpenCode。
+**必须通过 `OpenCodeStart.exe`（或 `Restart-OpenCode.bat`）启动。** 直接运行
+`OpenCode-Desktop.exe` 不会设置便携环境，可能写入真实用户目录，并连接或干扰已安装的
+原版 OpenCode。
 
 ## 停止 / 移动 / 复制前
 
@@ -35,13 +45,17 @@ powershell -ExecutionPolicy Bypass -File tools\Stop-Portable.ps1
 脚本按可执行文件完整路径过滤，只处理本便携目录下的 `OpenCode-Desktop.exe`
 （以及兼容的 `opencode-desktop.exe`）和 `opencode-cli.exe`，不会按进程名全局杀进程，
 也不会碰已安装的原版。没有进程时输出 `already-stopped` 并 exit 0；`-PortableRoot`
-可显式指定根目录。脚本先停 Desktop（避免它重启 sidecar），再用与启动器相同的 2.6
-环境变量执行 `opencode-cli.exe service stop`（best effort，15s 超时），最后做有界残余
-清理（最多 15s，连续两次扫描为 0 才判定成功）。
+可显式指定根目录。脚本先优雅停止 Desktop（`CloseMainWindow`；若首次退出的后台提示挡住
+退出，则针对该 PID 用 UI Automation 点击 `background-notice-quit`；优雅超时后才回退
+`Stop-Process -Force`），再用与启动器相同的 2.6 环境变量执行
+`opencode-cli.exe service stop`（best effort，15s 超时），最后做有界残余清理（最多 15s，
+连续两次扫描为 0 才判定成功）。JSON 输出中的 `stop_details`/`graceful`/`force_fallback`
+记录每个进程是优雅退出还是强制回退。
 
-也可以**双击本目录的 `Stop-OpenCode.bat`**，等价于运行 `tools\Stop-Portable.ps1`；
-失败时会 pause，成功直接关闭窗口。命令行运行时可透传参数，例如
-`Stop-OpenCode.bat -WhatIf`。
+只重启而不长期关闭时，直接双击 `Restart-OpenCode.bat` 即可。也可以**双击本目录的
+`Stop-OpenCode.bat`**（或仓库根的 `Stop-OpenCode.bat`）只做停止：等价于
+`tools\Stop-Portable.ps1 -PortableRoot <本目录>`，支持透传参数（如 `-WhatIf`），失败时
+pause 并返回退出码，成功直接退出。
 
 ## 目录结构
 
@@ -56,8 +70,9 @@ OpenCode-Portable/
 ├─ notification-icon.png
 ├─ LICENSE / THIRD_PARTY_NOTICES.md
 ├─ README.md / VERSIONS.md / SHA256SUMS.txt
-├─ Stop-OpenCode.bat / Update-OpenCode.bat
-├─ tools/                        # Stop-Portable.ps1、Update-Portable.ps1、migrate.py、backup_*.py
+├─ Restart-OpenCode.bat          # 启动/重启（未运行直接启动；运行中先保存退出再重启）
+├─ Stop-OpenCode.bat             # 只停止（优雅保存退出；等价 tools\Stop-Portable.ps1）
+├─ tools/                        # Stop-Portable.ps1、Restart-Portable.ps1、Update-Portable.ps1、migrate.py、backup_*.py
 ├─ docs/
 ├─ backup/                       # 备份目录（升级/数据备份/Force 更新备份）
 └─ data/                         # 所有运行期数据（全部在本目录内）
@@ -142,6 +157,9 @@ OpenCode-Portable/
 **推荐：用 maker/build 的 `-DataFrom` 迁移**
 
 ```powershell
+# 仓库根目录：install.bat 只初始化/迁移，不启动（目标已存在时加 -Force 备份现有 data）
+install.bat -DataFrom D:\旧路径\OpenCode-Portable -Force
+
 # 在项目根目录（或解压后的 maker 目录）
 powershell -ExecutionPolicy Bypass -File .\build.ps1 `
   -PortableDir OpenCode-Portable -DataFrom D:\旧路径\OpenCode-Portable
@@ -181,11 +199,19 @@ powershell -ExecutionPolicy Bypass -File maker\Make-Portable.ps1 `
 
 ## 升级程序（保留 data）
 
-**最简单：双击包根 `Update-OpenCode.bat`**。它会先调用 `tools\Stop-Portable.ps1`
-（best effort），再调用 `tools\Update-Portable.ps1`；结束时会 pause 显示版本/错误，
-退出码透传。
+**最简单（从仓库根目录）**：先停止便携版（`tools\Stop-Portable.ps1` 或托盘退出），
+再运行 `install.bat -Force`（只初始化/刷新，不启动，保留 `data`；升级到其它版本用
+`install.bat -Version <版本> -Force`），完成后双击 `Restart-OpenCode.bat` 启动。
+也可以直接用本目录的更新脚本：
 
-也可以命令行运行（默认 root = `tools` 的父目录，即本目录）：
+```powershell
+# 默认 root = tools 的父目录，即本目录；如果便携版正在运行会拒绝升级
+powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
+```
+
+`install.bat` 已把 `-Force`、`-Version`、`-Installer`、`-DataFrom` 等参数传给
+`Make-Portable.ps1`，刷新程序/支持文件时保留 `data` 和 `backup`（升级前建议先备份）。
+也可以命令行运行 `tools\Update-Portable.ps1`（默认 root = `tools` 的父目录，即本目录）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
@@ -210,8 +236,9 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 -PortableRoot
   `data`、`tools`、`docs`、README 等保留。
 - 替换后逐字节校验新程序文件与 staged 文件一致；任何一步失败都会自动用备份
   robocopy 回滚；随后重建 `SHA256SUMS.txt` 并更新 `VERSIONS.md`。
-- 检测到本便携目录有进程运行时会拒绝升级（不杀进程）；`Update-OpenCode.bat`
-  已先尝试安全停止。`-Force` 仅用于同版本重装，不会绕过进程检查。
+- 检测到本便携目录有进程运行时会拒绝升级（不杀进程）；请先运行
+  `tools\Stop-Portable.ps1`（或托盘退出）再升级。`-Force` 仅用于同版本重装，
+  不会绕过进程检查。
 - 升级前建议先做数据备份：`python tools\backup_portable.py --verify --keep 5`。
 
 ## 校验与重建
@@ -256,5 +283,7 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 -PortableRoot
 ## 关闭
 
 正常关闭窗口即可。启动器不常驻，不会拦截或结束其它 OpenCode 进程。
-若关闭窗口后仍在托盘/后台运行，先托盘退出，或双击 `Stop-OpenCode.bat`
-（等价于 `tools\Stop-Portable.ps1`）；移动/复制目录前建议先执行一次。
+若关闭窗口后仍在托盘/后台运行（官方默认“保持后台运行”开启，首次关闭会提示），
+可在托盘退出，或双击 `Stop-OpenCode.bat` / 运行 `tools\Stop-Portable.ps1`（会先优雅保存
+再停止）；只想重启时双击 `Restart-OpenCode.bat`。移动/复制目录前建议先停止
+（`Stop-OpenCode.bat` 或 `tools\Stop-Portable.ps1`）。

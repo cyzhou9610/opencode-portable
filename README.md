@@ -2,22 +2,36 @@
 
 官方 OpenCode Desktop **2.6.7**（Rust 原生桌面应用）的绿色便携版：数据全部在程序目录内，
 不安装、不需要管理员权限、不写注册表/系统环境变量。
-仓库根目录只有一个入口：**`install.bat`**。
+仓库根目录有三个入口：**`install.bat`**（只初始化，不启动）、**`Restart-OpenCode.bat`**
+（只启动/重启，不初始化）和 **`Stop-OpenCode.bat`**（只停止）。
 
 ## 一分钟上手
 
 1. 下载本仓库（或 Release 源码包），保持目录完整。
-2. **双击根目录 `install.bat`**。
-3. 首次运行会自动下载官方 2.6.7 安装包、用 `maker\Make-Portable.ps1` 生成
-   `OpenCode-Portable\`，完成后自动打开（只想生成不启动可加 `-NoLaunch`）。
+2. **双击根目录 `install.bat`**：只做初始化，不会自动启动。首次运行会自动下载官方 2.6.7
+   安装包、用 `maker\Make-Portable.ps1` 生成 `OpenCode-Portable\`。
    官方安装包用 `--stage --dir` 解包；maker 不需要 7-Zip、Node.js、Python 或 Go。
-4. 以后启动：`OpenCode-Portable\OpenCodeStart.exe`（**必须经它启动**）。
-5. 关闭/移动目录前：先运行 `OpenCode-Portable\Stop-OpenCode.bat`；
-   升级程序文件：运行 `OpenCode-Portable\Update-OpenCode.bat`。
+3. 初始化完成后**双击根目录 `Restart-OpenCode.bat`** 启动；也可以在便携目录内双击
+   `OpenCode-Portable\Restart-OpenCode.bat` 或直接运行 `OpenCode-Portable\OpenCodeStart.exe`
+   （**必须经它启动**）。
+4. 关闭/移动目录前：先退出便携版（托盘退出，或双击根目录 `Stop-OpenCode.bat` /
+   `OpenCode-Portable\Stop-OpenCode.bat`，等价于 `OpenCode-Portable\tools\Stop-Portable.ps1`，
+   会先优雅保存再退出）；升级程序文件：仓库根运行 `install.bat -Force`（保留数据、不启动），
+   或运行 `OpenCode-Portable\tools\Update-Portable.ps1`。
 
-如果 `OpenCode-Portable\OpenCodeStart.exe` 已存在，双击 `install.bat`（不带参数）会直接启动，
-不会重新生成。带参数（如 `-DataFrom`、`-Installer`、`-NoLaunch`、`-Force`、`-PortableDir`）
-时才重新走制作流程。
+三个入口职责分开：
+
+- `install.bat`：**只初始化**（不启动）。首次生成，以及重建/迁移/升级（`-DataFrom`、`-Installer`、
+  `-Force`、`-Version`、`-PortableDir` 等参数会传给 maker；`-PortableDir` 对应 maker 的
+  `-OutputDir`）。如果 `OpenCode-Portable\OpenCodeStart.exe` 已存在且不带参数，只提示已初始化、
+  不重复构建；需要重新生成/升级请运行 `install.bat -Force`（或 `-Version <版本> -Force`）。
+- `Restart-OpenCode.bat`：**只启动/重启**（不初始化、不下载、不构建）。没有正在运行的实例时
+  直接启动；已有实例运行时先保存并优雅退出（包括首次退出的“后台保持运行”提示），再重新启动，
+  数据/会话/配置保留。还未初始化时会提示先双击 `install.bat` 完成初始化。仓库根和
+  `OpenCode-Portable\` 内各有一份，自动定位便携目录。
+- `Stop-OpenCode.bat`：**只停止**（不初始化、不启动）。优雅保存并退出（含首次退出提示处理，
+  超时才回退强制停止），只处理本便携目录下的进程，不碰原版；支持透传 `-WhatIf` 等参数
+  （如 `Stop-OpenCode.bat -WhatIf`），失败时 pause 并返回退出码。
 
 ## 已有旧便携数据（2.5.1 / 2.6）
 
@@ -58,9 +72,9 @@ python tools\migrate.py --portable-root OpenCode-Portable
   官方安装包，**无需 7z/Node/asar**）。支持 `-PortableDir`、`-DataFrom`、`-Force`、
   `-Installer`、`-Launch`。
 - **自动制作器**（纯 PowerShell + 官方安装包，无需 7-Zip/Node/Go/Python）：
-  [`maker\`](maker/Make-Portable.ps1)，入口 `maker\init.bat`；离线 zip 在
-  [`dist\OpenCodePortableMaker.zip`](dist/README.md)（`install.bat` 在本地缺失时会从
-  GitHub raw 下载）。
+  [`maker\Make-Portable.ps1`](maker/Make-Portable.ps1)（根 `install.bat` 解压
+  [`dist\OpenCodePortableMaker.zip`](dist/README.md) 到 `_maker\` 并调用
+  `Make-Portable.ps1 -NoLaunch`；zip 缺失时会从 GitHub raw 下载）。
 - **启动器源码**：[`PortableLauncher\`](PortableLauncher/README.md)（Go，windowsgui）。
 - **版本与校验**：[`VERSIONS.md`](VERSIONS.md)。
 - **文档索引**：[`docs\README.md`](docs/README.md)；开发/验收记录在

@@ -13,7 +13,7 @@
 - 配置、auth、会话数据库、缓存、插件、Skills、日志、Electron 迁移种子、桌面应用状态全部落在便携目录内。
 - 不写真实 AppData / 用户主目录 opencode 目录、不写注册表、不建快捷方式、不改系统环境变量、不需要管理员权限。
 - 不影响本机已安装的原版 OpenCode Desktop 2.4.2 及其 28894 服务与数据（禁止停止/修改）。
-- 保留原有便携入口：`OpenCodeStart.exe` 启动、`Stop-OpenCode.bat` 停止、`Update-OpenCode.bat` 升级、`install.bat` 制作入口。
+- 最终入口收敛为三 bat：根 `install.bat` 只初始化（不启动）、`Restart-OpenCode.bat` 只启动/重启（未运行直接启动；运行中先保存并优雅退出再启动）、`Stop-OpenCode.bat` 只停止；便携目录含 `OpenCodeStart.exe`、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`、`tools\Stop-Portable.ps1`、`tools\Restart-Portable.ps1`、`tools\Update-Portable.ps1`；升级用仓库根 `install.bat -Force` 或 `tools\Update-Portable.ps1`（无 `Update-OpenCode.bat`）。
 - 迁移原有 2.5.1 便携数据（486 个历史会话、账号/模型配置）后，2.6.7 可正常打开使用，重启持久。
 - 支持中文/空格路径、不同盘符、整目录复制、多副本隔离。
 - 仓库记录版本/校验/测试报告；为 2.5.1 打 tag `v2.5.1`（已完成），2.6.7 完成后打 tag `v2.6.7` 并 push。
@@ -98,8 +98,8 @@ OpenCode-Portable/
 ├─ notification-icon.png
 ├─ LICENSE / THIRD_PARTY_NOTICES.md
 ├─ README.md / VERSIONS.md / SHA256SUMS.txt
-├─ Stop-OpenCode.bat / Update-OpenCode.bat
-├─ tools/                       # Stop-Portable.ps1 / Update-Portable.ps1 / migrate.py / backup_*.py
+├─ Restart-OpenCode.bat / Stop-OpenCode.bat
+├─ tools/                       # Stop-Portable.ps1 / Restart-Portable.ps1 / Update-Portable.ps1 / migrate.py / backup_*.py
 ├─ docs/
 ├─ backup/
 └─ data/
@@ -145,10 +145,12 @@ OpenCode-Portable/
 - 只处理可执行路径在当前 root 下的：
   - Desktop 进程名：`OpenCode-Desktop`（兼容 `opencode-desktop`）
   - CLI 进程名：`opencode-cli`
-- 先停 Desktop（避免它重启 sidecar），再执行 `opencode-cli.exe service stop`（带完整 2.6 环境变量，超时 15s，best effort；CLI 路径改为 `<root>\opencode-cli.exe`，兼容旧 `resources\opencode-cli.exe`），再有界清理残余 CLI 进程；输出 JSON 与 `-WhatIf`。
+- 先优雅停止 Desktop（`CloseMainWindow`；首次退出的“后台保持运行”提示通过 UI Automation 仅针对该 PID 点击 `background-notice-quit`；超时才回退 `Stop-Process -Force`），再执行 `opencode-cli.exe service stop`（带完整 2.6 环境变量，超时 15s，best effort；CLI 路径改为 `<root>\opencode-cli.exe`，兼容旧 `resources\opencode-cli.exe`），再有界清理残余 CLI 进程；输出 JSON（含 `stop_details`/`graceful`/`force_fallback`）与 `-WhatIf`。
 - 不全局按进程名杀，不碰原版 2.4.2。
 
-### 3.4 升级脚本（`tools/Update-Portable.ps1` / `Update-OpenCode.bat`）
+### 3.4 升级脚本（`tools/Update-Portable.ps1`；仓库根 `install.bat -Force` 刷新）
+
+> 注：最终方案已移除 `Update-OpenCode.bat`；升级/刷新使用仓库根 `install.bat -Force`（只初始化、保留 data、不启动）或直接运行 `tools\Update-Portable.ps1`。
 
 - 默认目标版本 2.6.7；pinned hash 表含 2.6.7；其它版本从 GitHub `SHA256SUMS` 获取。
 - 通过官方安装器 `--stage --dir %TEMP%\...\app` 解包（不依赖 7z/Node/asar 补丁）；从 `.app.prestage-*` 取文件并校验版本。
@@ -164,14 +166,15 @@ OpenCode-Portable/
   - 用 `Start-Process ... --stage --dir <temp>\app` 等待退出并校验退出码；定位 `<temp>\.app.prestage-*`；
   - 校验 payload（`opencode-cli.version`==版本、`opencode-desktop.exe --version` 输出含 `opencode-rune 2.6.7`、dll 存在、文件齐全）；
   - 复制程序文件并映射改名；`i18n/` 等目录；无需 asar 补丁、无需 7z；可从 maker 移除 7z 依赖与 `patch-asar.js`（或不再引用）；
-  - 复制 payload 支持文件（README、Stop/Update bat、tools、docs、Launcher）；
+  - 复制 payload 支持文件（README、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`、tools、docs、Launcher）；
   - 创建新布局 data 骨架；
   - `DataFrom` 迁移：复制 `data\config`、`data\data`；若源有 `data\desktop`（2.5.1 Electron）复制到 `data\rune\config\ai.opencode.desktop`；若源是 2.6（有 `data\rune\config`/`data\rune\data\rune-opencode`）则合并复制应用配置和 `opencode.sqlite`（跳过 `cli` 暂存大文件）；目标已有 data 时先备份到 `backup\maker-<time>\data`；`Publish-Output` 刷新程序文件时用 /MIR 排除 data/backup，避免残留旧 Electron 文件；
   - 生成 VERSIONS.md（含版本、commit、安装包 URL/SHA256/size、cli version、desktop exe/dll/cli/launcher 的 size+SHA256、说明）和 SHA256SUMS.txt（排除 data/backup）并自检；
-  - 成功后默认启动 `OpenCodeStart.exe`（`init.bat` 流程）。
-- `maker\payload\` 同步最新：`OpenCodeStart.exe`（新编译）、README、Stop/Update bat、tools、docs；删除旧 `patch-asar.js`/7z 工具（如不再使用）。
-- 重建 `dist\OpenCodePortableMaker.zip`（包含 init.bat、Make-Portable.ps1、Make-Portable.bat、payload/…；无需 tools/7z），更新 `dist/README.md` 的大小/SHA256。
-- `install.bat` 保持根唯一入口逻辑（存在 OpenCodeStart.exe 直接启动，否则从 GitHub raw 下载 maker zip 并运行）。确保 `maker\init.bat` 可用。
+  - 默认不自动启动（根 `install.bat` 始终传 `-NoLaunch`；完成后提示双击 `Restart-OpenCode.bat` 启动）。
+- `maker\payload\` 同步最新：`OpenCodeStart.exe`（新编译）、README、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`、tools（Stop/Restart/Update-Portable.ps1 等）、docs；删除旧 `patch-asar.js`/7z 工具（如不再使用）。
+- 重建 `dist\OpenCodePortableMaker.zip`（包含 `Make-Portable.ps1`、`payload\…`（含 Restart/Stop bat 与 tools/Restart-Portable.ps1）；无 init.bat/Make-Portable.bat；无需 tools/7z），更新 `dist/README.md` 的大小/SHA256。
+- 根 `install.bat` 只初始化（`_maker\Make-Portable.ps1` 缺失时从 GitHub raw 下载 maker zip 并解压到 `_maker`，始终以 `-NoLaunch` 调用 `Make-Portable.ps1`；已初始化且无参数只提示不重建、不启动）；启动/重启用 `Restart-OpenCode.bat`，停止用 `Stop-OpenCode.bat`；已移除 `maker\init.bat`/`Make-Portable.bat`/`Update-OpenCode.bat`。
+- 入口 bat 编码（reviewer 修复）：7 份 bat（`install.bat`；根/payload/最终包 `Restart-OpenCode.bat`、`Stop-OpenCode.bat`）均为**纯 ASCII、无 BOM、无 `chcp`、CRLF**（任意代码页 cmd 都能正确解析，默认 CP936 控制台直接可用）；中文用户提示改由 `tools\Entry-Message.ps1`（UTF-8 with BOM PowerShell，使用 `Write-Host`）输出，bat 以绝对路径 PowerShell 回退调用，helper 缺失时退回 ASCII 英文提示。先前的 UTF-8 BOM bat 方案在 CP936 下第 1 行会变成 `'﻿@echo'` 且中文仍被错误解析，已废弃。
 
 ### 3.6 文档与版本记录
 
@@ -198,7 +201,7 @@ OpenCode-Portable/
 6. 端口/service 隔离：便携端口 ∈ 28895–28995 ≠ 28894；多副本各自端口、不串连；停止脚本只停当前 root。
 7. 启动器逻辑：首次选端口；重启复用；陈旧注册隔离；残留环境变量清理；`-WhatIf`；中文/空格路径。
 8. Stop-OpenCode.bat 可行（停 Desktop + sidecar，断言 0 残留、原版仍在）；Update-Portable.ps1 用本地 2.6.7 安装包 `-Force` 升级成功且 data 不变、备份生成、回滚路径可验证。
-9. maker：脱离仓库的干净目录 + 空 PATH 仅系统目录（无 Node/Python/Go）跑 `init.bat` / Make-Portable.ps1 生成新包并能启动（Windows 自带 PowerShell/tar/robocopy 可用；不依赖 7z）。
+9. maker：脱离仓库的干净目录 + 空 PATH 仅系统目录（无 Node/Python/Go）用根 `install.bat -Installer <本地> -OutputDir <scratch>`（或 `Make-Portable.ps1 -NoLaunch`）生成新包（不自动启动）；再 `Restart-OpenCode.bat` 启动、`Stop-OpenCode.bat` 停止（Windows 自带 PowerShell/tar/robocopy 可用；不依赖 7z）。
 10. 最小 PATH、非管理员（当前用户即非管理员）。
 11. 整目录复制到新盘/新路径后可启动且数据在、端口重新分配。
 12. U 盘无实体设备则如实标未验证。

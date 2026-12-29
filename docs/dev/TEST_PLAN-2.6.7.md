@@ -14,7 +14,8 @@
 
 ## 1. 文件/版本/校验
 
-- `OpenCode-Portable` 顶层含：`OpenCodeStart.exe`、`OpenCode-Desktop.exe`、`OpenCode-Desktop.dll`、`opencode-cli.exe`、`opencode-cli.version`、`i18n/`、`notification-icon.png`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`、`VERSIONS.md`、`SHA256SUMS.txt`、`Stop-OpenCode.bat`、`Update-OpenCode.bat`、`tools/`、`docs/`、`data/`。
+- `OpenCode-Portable` 顶层含：`OpenCodeStart.exe`、`OpenCode-Desktop.exe`、`OpenCode-Desktop.dll`、`opencode-cli.exe`、`opencode-cli.version`、`i18n/`、`notification-icon.png`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`README.md`、`VERSIONS.md`、`SHA256SUMS.txt`、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`、`tools/`（含 `Stop-Portable.ps1`、`Restart-Portable.ps1`、`Update-Portable.ps1`、`Entry-Message.ps1` 等）、`docs/`、`data/`。
+- 三 bat 入口（`install.bat`、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`）均为**纯 ASCII、无 BOM、无 `chcp`、CRLF**（所有字节 < 0x80，首行 `@echo off`）；中文消息来自 `tools\Entry-Message.ps1`（UTF-8 with BOM PowerShell）；`Restart-OpenCode.bat`/`Stop-OpenCode.bat` 各自 3 处副本逐字节一致。
 - 不得存在 2.5.1 Electron 残留（`resources/app.asar`、`locales/`、`chrome_*.pak`、`*.dll` 的 Electron 文件等）。
 - `opencode-cli.version` == `2.6.7`；`OpenCode-Desktop.exe --version` == `opencode-rune 2.6.7 (stable)`；`OpenCode-Desktop.dll` FileVersion/ProductVersion == 2.6.7；`opencode-cli.exe --version` 输出 `opencode v2.6.7`。
 - 官方安装包 SHA256 与 size 正确；`SHA256SUMS.txt` 自检 0 bad（排除 data/backup）；`VERSIONS.md` 数值与实物一致（launcher/exe/dll/cli hashes/size）。
@@ -53,7 +54,7 @@
 - `data\config\opencode` 含原 `opencode.json`、`agents/`、`skills/`（与 2.5.1 备份一致）。
 - `/api/session`（Basic Auth）返回数据，分页可取到历史会话；首条可为原置顶 `ses_dd8af...`；抽查大会话/小会话存在。
 - UI 打开会话列表/打开一个旧会话可见内容（或至少 API 读会话消息成功）；新建会话并发送一条消息返回预期（如 `PORTABLE_OK`；若需网络/模型可用性失败，如实记录原因并用 API/本地 session 验证替代）。
-- 重启（Stop → 再 Start）后历史会话仍在、计数不变、新增会话仍在。
+- 重启（`Restart-OpenCode.bat` 运行中保存退出再启动，或 Stop → 再 Start）后历史会话仍在、计数不变、新增会话仍在。
 
 ## 6. 端口隔离 / 多副本 / 路径
 
@@ -75,32 +76,34 @@
 - 父环境存在 `OPENCODE_SERVER_URL`/`OPENCODE_CONFIG_DIR`/`XDG_*`/`RUNE_DIRS_ROOT` 等污染时，子进程仍使用便携路径；真实目录无写入。
 - 启动器失败路径（如缺少 `OpenCode-Desktop.dll`/exe）写 `launcher.log` 并弹窗，不误杀其它 OpenCode 进程。
 
-## 8. 停止脚本
+## 8. 停止 / 重启脚本
 
-- 运行中执行 `Stop-OpenCode.bat`（或 `tools\Stop-Portable.ps1 -PortableRoot <root>`）：退出码 0；本 root 下 `OpenCode-Desktop.exe`/`opencode-cli.exe` 全部结束；端口释放；原版 2.4.2 进程/28894 不受影响。
-- `-WhatIf` 只列进程不停止。
+- 运行中执行 `Stop-OpenCode.bat`（根目录或便携目录内均可；或 `tools\Stop-Portable.ps1 -PortableRoot <root>`）：退出码 0；本 root 下 `OpenCode-Desktop.exe`/`opencode-cli.exe` 全部结束；端口释放；原版 2.4.2 进程/28894 不受影响。首次退出的后台提示由 UIA 自动点击 `background-notice-quit`（`stop_details` 为 `graceful-uia-quit`、`force_fallback=false`）；再次退出 `graceful-close`。
+- `-WhatIf` 只列进程不停止（经 `Stop-OpenCode.bat -WhatIf` 透传）。
 - 已停止状态下输出 `already-stopped` 且 exit 0。
 - 多副本时只停指定 root。
+- `Restart-OpenCode.bat`：未运行直接启动；运行中先优雅保存退出（含首次提示处理）再启动；停止失败则不启动新实例；未初始化时中文提示 exit 1；中文/空格路径与最小 PATH 正常，输出无 `not recognized`。
+- **控制台编码验收**：必须在新开的默认 **CP936** 控制台（`Start-Process cmd.exe` 新控制台，内部 `chcp` 断言 936；不能用被切到 CP65001 的父控制台）重定向输出并分别按 CP936 解码，验证：无 `not recognized`/`不是内部或外部命令`、无命令回显（stdout 无 `@echo`/`if exist` 等）、已初始化/未初始化/init-done/init-failed 的 helper 中文消息可读、无 `'﻿@echo'` BOM 残留；bat 文件同时满足所有字节 < 0x80、无 BOM、CRLF。
 
-## 9. 升级脚本（Update-OpenCode.bat / Update-Portable.ps1）
+## 9. 升级脚本（`tools\Update-Portable.ps1`；仓库根 `install.bat -Force`）
 
 - 用本地 2.6.7 安装包对副本执行 `Update-Portable.ps1 -Version 2.6.7 -Installer <path> -Force`：
   - 退出码 0；`backup\program-<old>-<stamp>` 生成且含程序文件；`data` 不被修改（对比 marker/DB hash）；
-  - 程序文件为 2.6.7 官方内容（改名映射正确），`OpenCodeStart.exe`/tools/docs/bats 保留，旧 Electron 文件（若测 2.5.1 升级场景）清理干净；
+  - 程序文件为 2.6.7 官方内容（改名映射正确），`OpenCodeStart.exe`/tools/docs/bats（`Restart-OpenCode.bat`、`Stop-OpenCode.bat`）保留，旧 Electron 文件（若测 2.5.1 升级场景）清理干净；
   - `SHA256SUMS.txt` 重新生成并自检通过；`VERSIONS.md` 更新（若实现）。
 - 运行中执行升级被拒绝（非 0），不杀进程；停止后可升级。
 - 校验失败（错误 Installer）或版本不匹配时拒绝且不破坏原程序；回滚路径在代码中可验证（可注入坏安装包或模拟失败记录证据）。
 - 安装器提取用 `--stage`，不写注册表/快捷方式，不依赖 7z/Node/asar patch。
-- `Update-OpenCode.bat` 透传参数、先调用 Stop 再升级、失败 pause 体现（可查代码 + 实跑 PowerShell）。
+- 仓库根 `install.bat -Force`（或 `-Version <ver> -Force`）只初始化/刷新、保留 data、不自动启动；完成后用 `Restart-OpenCode.bat` 启动；无 `Update-OpenCode.bat`。
 
-## 10. 自动制作（maker / init.bat）
+## 10. 自动制作（`install.bat` / `Make-Portable.ps1`）
 
-- 在脱离仓库的干净临时目录（仅复制 `dist\OpenCodePortableMaker.zip` 并解压，或模拟 `install.bat` 下载流程），在最小 PATH（仅 System32/Windows，无 Node/Python/Go/7z 在 PATH）下运行 `init.bat`（可用 `-NoLaunch` 或提前准备 `-Installer` 避免重下）：
-  - 生成完整便携目录，含全部官方文件/支持文件/data 骨架/SHA256SUMS；
-  - `SHA256SUMS` 自检 0 bad；
-  - 生成后启动成功（或若只 -NoLaunch，则另测启动）。
+- 在脱离仓库的干净临时目录（仅复制根 `install.bat`/`Restart-OpenCode.bat`/`Stop-OpenCode.bat` 与 `dist\OpenCodePortableMaker.zip`，或模拟 `install.bat` 下载流程），在最小 PATH（仅 System32/Windows，无 Node/Python/Go/7z 在 PATH）下运行 `install.bat -Installer <本地 2.6.7> -OutputDir OpenCode-Portable`（或直接 `powershell -File Make-Portable.ps1 -NoLaunch`）：
+  - 生成完整便携目录，含全部官方文件/支持文件/data 骨架/SHA256SUMS（`_maker\Make-Portable.ps1` 解压，无 `init.bat`）；
+  - `SHA256SUMS` 自检 0 bad（149 行，含 `tools/Entry-Message.ps1`）；
+  - 生成后**不**自动启动（`install.bat` 始终传 `-NoLaunch`）；再用 `Restart-OpenCode.bat` 启动、`Stop-OpenCode.bat` 停止验证；在默认 CP936 新控制台验证 helper 中文消息与无回显/无 `not recognized`。
 - `maker\payload` 与仓库 tools/docs/README/bats/launcher 同步一致（hash 对比）。
-- `dist\OpenCodePortableMaker.zip` 内容完整且与 `maker\` 一致，大小/SHA256 记录在 `dist\README.md`；`install.bat` 逻辑（已有包直接启动/否则取 maker zip）无回归。
+- `dist\OpenCodePortableMaker.zip` 内容完整（16 entries）且与 `maker\` 一致（含 `payload\Restart-OpenCode.bat`、`payload\Stop-OpenCode.bat`、`payload\tools\Restart-Portable.ps1`、`payload\tools\Entry-Message.ps1`），大小/SHA256 记录在 `dist\README.md`；`install.bat` 逻辑（只初始化：缺 `_maker\Make-Portable.ps1` 时取 maker zip，始终 `-NoLaunch`；已初始化且无参数只提示不重建、不启动）无回归；未初始化时 `Restart-OpenCode.bat`/`Stop-OpenCode.bat` 中文提示 exit 1。
 - maker 的 `-DataFrom` 从 2.5.1 便携目录迁移：data/config+data/data 复制、可选 desktop seed、备份与 -Force 更新不丢数据；从 2.6 复制（若有）也合理。
 - 不依赖 7z/Node/Python 的构建流程。
 

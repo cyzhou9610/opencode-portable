@@ -10,7 +10,12 @@
 
     1. resolves the portable root from its own location (or -PortableRoot);
     2. stops the portable Desktop processes first so they cannot restart the
-       sidecar while it is being shut down;
+       sidecar while it is being shut down.  This is graceful: it asks the
+       window to close, and if the one-time "keep running in the background"
+       notice blocks the first quit it invokes that notice's Quit button via
+       UI Automation (scoped to the exact Desktop PID).  Only when the
+       process is still alive after the graceful timeout does it fall back to
+       Stop-Process -Force;
     3. asks the portable service to stop gracefully with the same 2.6
        environment the launcher uses (RUNE_DIRS_ROOT, XDG_*, profile, temp;
        best effort, 15s timeout);
@@ -45,6 +50,9 @@ $script:Started = Get-Date
 $script:ExitCode = 0
 $script:DesktopProcessNames = @('OpenCode-Desktop', 'opencode-desktop')
 $script:PortableProcessNames = @('OpenCode-Desktop', 'opencode-desktop', 'opencode-cli')
+$script:UiaLoaded = $false
+$script:StopDetails = @()
+$script:ForceFallbackUsed = $false
 
 function Write-Step {
     param([string]$Message)
@@ -226,35 +234,192 @@ function Invoke-PortableServiceStop {
     return $result
 }
 
+function Initialize-Uia {
+    if ($script:UiaLoaded) {
+        return $true
+    }
+    try {
+        Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
+        Add-Type -AssemblyName UIAutomationTypes -ErrorAction Stop
+        $script:UiaLoaded = $true
+        return $true
+    }
+    catch {
+        Write-Warn "UI Automation not available: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Find-BackgroundNoticeQuitButton {
+    param([int]$TargetProcessId, [int]$TimeoutMs = 1500)
+    if (-not (Initialize-Uia)) {
+        return $null
+    }
+    $deadline = (Get-Date).AddMilliseconds([Math]::Max(0, $TimeoutMs))
+    while ($true) {
+        try {
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $pidCondition = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $TargetProcessId)
+            $idCondition = [System.Windows.Automation.PropertyCondition]::new(
+                [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'background-notice-quit')
+            $condition = [System.Windows.Automation.AndCondition]::new($pidCondition, $idCondition)
+            $button = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($null -ne $button) {
+                return $button
+            }
+        }
+        catch {
+            return $null
+        }
+        if ((Get-Date) -ge $deadline) {
+            break
+        }
+        Start-Sleep -Milliseconds 150
+    }
+    return $null
+}
+
+function Invoke-BackgroundNoticeQuit {
+    param([int]$TargetProcessId, [int]$TimeoutMs = 1500)
+    $button = Find-BackgroundNoticeQuitButton -TargetProcessId $TargetProcessId -TimeoutMs $TimeoutMs
+    if ($null -eq $button) {
+        return $false
+    }
+    try {
+        $pattern = $null
+        if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+            $pattern.Invoke()
+            return $true
+        }
+        Write-Warn "PID ${TargetProcessId}: background-notice-quit has no InvokePattern"
+    }
+    catch {
+        Write-Warn "PID ${TargetProcessId}: UI Automation invoke failed: $($_.Exception.Message)"
+    }
+    return $false
+}
+
+function Add-StopDetail {
+    param([int]$Id, [string]$ProcessName, [string]$Method, [datetime]$StartedAt)
+    $script:StopDetails += [pscustomobject]@{
+        Id = $Id
+        ProcessName = $ProcessName
+        Method = $Method
+        ForceFallback = ($Method -eq 'force')
+        DurationSeconds = [math]::Round(((Get-Date) - $StartedAt).TotalSeconds, 2)
+    }
+}
+
 function Stop-PortableProcess {
     param([object]$Target)
     $process = Get-Process -Id $Target.Id -ErrorAction SilentlyContinue
     if (-not $process) {
         return $false
     }
+    $startedAt = Get-Date
+    $isDesktop = $script:DesktopProcessNames -contains $Target.ProcessName
+    $method = 'force'
+    $closeRequested = $false
+    $uiaInvoked = $false
     Write-Step "stopping PID $($Target.Id) $($Target.ProcessName) $($Target.Path)"
     try {
         try {
+            $process.Refresh()
+        }
+        catch {
+        }
+        try {
             if ($process.MainWindowHandle -ne 0) {
                 $closeRequested = $process.CloseMainWindow()
-                if ($closeRequested) {
-                    Wait-Process -Id $Target.Id -Timeout 3 -ErrorAction SilentlyContinue
-                }
             }
         }
         catch {
             Write-Warn "graceful close failed for PID $($Target.Id): $($_.Exception.Message)"
         }
-        $process.Refresh()
-        if (-not $process.HasExited) {
-            Stop-Process -Id $Target.Id -Force -ErrorAction Stop
+
+        if ($closeRequested) {
+            Write-Step "PID $($Target.Id): CloseMainWindow requested; waiting briefly for a normal graceful exit"
+            $briefDeadline = (Get-Date).AddSeconds(2)
+            while ((Get-Date) -lt $briefDeadline) {
+                try { $process.Refresh() } catch { }
+                if ($process.HasExited) { break }
+                Start-Sleep -Milliseconds 100
+            }
         }
-        return $true
+
+        if (-not $process.HasExited -and $isDesktop) {
+            # A fresh 2.6 profile shows an in-app notice on the first quit
+            # ("OpenCode keeps running in the background") and holds the quit
+            # until its Quit button is chosen.  Invoke that button for this
+            # exact PID via UI Automation (retry once, bounded timeout).
+            $graceDeadline = (Get-Date).AddSeconds(10)
+            $attempts = 0
+            while (-not $process.HasExited -and (Get-Date) -lt $graceDeadline -and $attempts -lt 2) {
+                $attempts++
+                $remainingMs = [int]([Math]::Max(0, ($graceDeadline - (Get-Date)).TotalMilliseconds))
+                $invoked = $false
+                if ($remainingMs -gt 0) {
+                    $invoked = Invoke-BackgroundNoticeQuit -TargetProcessId $Target.Id -TimeoutMs ([Math]::Min(1500, $remainingMs))
+                }
+                if ($invoked) {
+                    $uiaInvoked = $true
+                    Write-Step "PID $($Target.Id): first-quit background notice detected; invoked background-notice-quit via UI Automation"
+                    $postDeadline = (Get-Date).AddSeconds(4)
+                    while (-not $process.HasExited -and (Get-Date) -lt $postDeadline -and (Get-Date) -lt $graceDeadline) {
+                        Start-Sleep -Milliseconds 150
+                        try { $process.Refresh() } catch { }
+                    }
+                    continue
+                }
+                Start-Sleep -Milliseconds 300
+            }
+        }
+
+        try { $process.Refresh() } catch { }
+        if ($process.HasExited) {
+            if ($uiaInvoked) {
+                $method = 'graceful-uia-quit'
+            }
+            elseif ($closeRequested) {
+                $method = 'graceful-close'
+            }
+            else {
+                $method = 'graceful-exit'
+            }
+            $elapsed = [math]::Round(((Get-Date) - $startedAt).TotalSeconds, 2)
+            Write-Step "PID $($Target.Id): stopped gracefully in ${elapsed}s ($method)"
+        }
+        else {
+            if ($isDesktop) {
+                Write-Warn "PID $($Target.Id): graceful exit did not finish within timeout; falling back to Stop-Process -Force"
+            }
+            else {
+                Write-Step "PID $($Target.Id): stopping with Stop-Process -Force"
+            }
+            Stop-Process -Id $Target.Id -Force -ErrorAction Stop
+            $method = 'force'
+            $script:ForceFallbackUsed = $true
+        }
     }
     catch {
         Write-Warn "could not stop PID $($Target.Id): $($_.Exception.Message)"
-        return $false
+        try {
+            $still = Get-Process -Id $Target.Id -ErrorAction SilentlyContinue
+            if ($still) {
+                Stop-Process -Id $Target.Id -Force -ErrorAction Stop
+                $method = 'force'
+                $script:ForceFallbackUsed = $true
+            }
+        }
+        catch {
+            Write-Warn "could not force stop PID $($Target.Id): $($_.Exception.Message)"
+            Add-StopDetail -Id $Target.Id -ProcessName $Target.ProcessName -Method 'failed' -StartedAt $startedAt
+            return $false
+        }
     }
+    Add-StopDetail -Id $Target.Id -ProcessName $Target.ProcessName -Method $method -StartedAt $startedAt
+    return $true
 }
 
 try {
@@ -301,8 +466,9 @@ try {
     $stopped = @()
 
     # Phase 1: stop Desktop first.  A running 2.6 Desktop restarts its sidecar
-    # when the service stops, so the order matters.
-    $desktopDeadline = (Get-Date).AddSeconds(5)
+    # when the service stops, so the order matters.  Stop-PortableProcess does
+    # the graceful close / first-quit notice / force-fallback sequence itself.
+    $desktopDeadline = (Get-Date).AddSeconds(20)
     while ($true) {
         $desktops = @(
             Get-PortableProcesses -Root $root |
@@ -322,8 +488,15 @@ try {
                 }
             }
         }
+        $desktopsLeft = @(
+            Get-PortableProcesses -Root $root |
+                Where-Object { $script:DesktopProcessNames -contains $_.ProcessName }
+        )
+        if ($desktopsLeft.Count -eq 0) {
+            break
+        }
         if ((Get-Date) -ge $desktopDeadline) {
-            Write-Warn 'Desktop processes still present after 5s; continuing with service stop and cleanup loop'
+            Write-Warn 'Desktop processes still present after 20s; continuing with service stop and cleanup loop'
             break
         }
         Start-Sleep -Milliseconds 200
@@ -378,6 +551,9 @@ try {
         portable_root = $root
         processes = @($initialTargets)
         stopped = @($stopped)
+        stop_details = @($script:StopDetails)
+        graceful = (-not $script:ForceFallbackUsed)
+        force_fallback = [bool]$script:ForceFallbackUsed
         remaining = @($remaining)
         service_stop = $serviceStop
         cleanup_rounds = $cleanupRounds

@@ -4,6 +4,8 @@
 
 ## 用户文档
 
+- 根目录入口：`install.bat`（只初始化，不启动）、`Restart-OpenCode.bat`（未运行直接启动；
+  运行中先优雅保存退出再启动）、`Stop-OpenCode.bat`（只停止，优雅保存退出）
 - [便携包 README（2.6.7 布局/环境变量/迁移/停止/升级）](../build/portable-README.md)
 - [迁移原版/旧版数据（MIGRATION）](MIGRATION.md)
 - [备份、恢复与升级（BACKUP）](BACKUP.md)
@@ -28,7 +30,7 @@
 
 ## 构建与工具
 
-- [自动制作器 maker](../maker/Make-Portable.ps1)（入口 [init.bat](../maker/init.bat)；无需 7z/Node/Go）
+- [自动制作器 maker](../maker/Make-Portable.ps1)（由根 `install.bat` 自动解压 maker zip 后调用；无需 7z/Node/Go）
 - [从官方安装包重建 build.ps1](../build.ps1)
 - [便携启动器源码 PortableLauncher](../PortableLauncher/README.md)
 - [版本与校验 VERSIONS](../VERSIONS.md)

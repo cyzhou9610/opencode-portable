@@ -1,25 +1,33 @@
 # dist — 发布资产 / 离线制作包
 
 **用户优先使用仓库根目录的 [`install.bat`](../README.md)**：双击即可自动下载官方 2.6.7
-安装包、生成 `OpenCode-Portable\` 并启动。本目录的 zip 是离线/手动制作入口或 Release 资产。
+安装包并生成 `OpenCode-Portable\`（**只初始化，不启动**）；初始化完成后双击根目录
+`Restart-OpenCode.bat` 启动（未运行直接启动；运行中先保存退出再启动），停止用根目录
+`Stop-OpenCode.bat`。本目录的 zip 是离线/手动制作入口或 Release 资产。
 
 ## OpenCodePortableMaker.zip（OpenCode Desktop 2.6.7）
 
-- 离线/手动制作器：解压后双击 **`init.bat`**（`Make-Portable.bat` 是兼容别名）。
+- 离线/手动制作器：解压后运行
+  `powershell -NoProfile -ExecutionPolicy Bypass -File Make-Portable.ps1`
+  （无参数会自动下载并校验官方 2.6.7 安装包；`-NoLaunch` 只生成不启动）。
 - 纯 PowerShell + 官方安装包（`--stage --dir` 解包），**无需 7-Zip、Node.js、Python 或 Go**；
   2.6 没有 Electron/`app.asar`，不需要补丁。
 - 无参数会自动下载并校验官方 2.6.7 安装包
   （SHA256 `A1C01F9824289EAB1DBF34ABCF0BAF4C96D2BFCCA121EB4F81AE53109B0C120C`）；
   也支持 `-Installer`、`-OutputDir`、`-Version`、`-DataFrom`、`-Force`、`-NoLaunch`。
-- 大小：2,286,412 bytes；SHA256：`182FDD09600D9552C9BD1C2969F8F469CA1A909847C7C5CC0F0171595AD33F15`
-- 内容（zip 根目录）：
-  - `init.bat`、`Make-Portable.bat`、`Make-Portable.ps1`
+- 大小：2,293,850 bytes；SHA256：`AE881888F4584FDFEF5493E7A22C72DB09CA71F0464281B47DE4123129AA7098`
+- 内容（zip 根目录，16 entries）：
+  - `Make-Portable.ps1`
   - `payload\OpenCodeStart.exe`（2.6.7 便携启动器，Go windowsgui）
-  - `payload\README.md`、`payload\Stop-OpenCode.bat`、`payload\Update-OpenCode.bat`
-  - `payload\tools\*`（Stop/Update PowerShell 脚本、migrate/backup Python 工具；不含
-    `patch-asar.js`、`__pycache__`、7-Zip）
+  - `payload\README.md`、`payload\Restart-OpenCode.bat`、`payload\Stop-OpenCode.bat`
+  - `payload\tools\*`（Stop/Restart/Update/Entry-Message PowerShell 脚本、migrate/backup
+    Python 工具；不含 `patch-asar.js`、`__pycache__`、7-Zip）
   - `payload\docs\*`（README、MIGRATION、BACKUP 等）
-- 根 `install.bat` 在 `dist\OpenCodePortableMaker.zip` 缺失时会从 GitHub raw 下载它。
+  - 入口 bat 为纯 ASCII（无 BOM、无 `chcp`）；中文提示由 `payload\tools\Entry-Message.ps1`
+    （UTF-8 with BOM PowerShell）输出，默认 CP936 控制台显示正常。
+- 根 `install.bat`（只初始化，不启动）在 `_maker\Make-Portable.ps1` / `dist\OpenCodePortableMaker.zip`
+  缺失时会从 GitHub raw 下载并解压到 `_maker\`；启动/重启用根 `Restart-OpenCode.bat`
+  （或 `OpenCode-Portable\OpenCodeStart.exe`），停止用根 `Stop-OpenCode.bat`。
 - 详细说明：[根 README](../README.md)、[便携包 README](../build/portable-README.md)、
   [文档索引](../docs/README.md)、[maker 源码](../maker/Make-Portable.ps1)。
 
@@ -38,5 +46,6 @@
 4. 上传完整便携包 zip（如本地生成）和/或 `OpenCodePortableMaker.zip`
 5. Publish release
 
-完整包解压后双击 `OpenCodeStart.exe` 启动（必须经它启动，详见
+完整包解压后双击 `Restart-OpenCode.bat`（或 `OpenCodeStart.exe`）启动，停止用
+`Stop-OpenCode.bat`（必须经便携启动器启动，详见
 [便携包 README](../build/portable-README.md)）。

@@ -61,7 +61,13 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+# Use the default OEM console code page (CP936 on Chinese Windows) so both
+# real-console text and redirected output match the default cmd.exe console.
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+}
+catch {
+}
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PayloadDir = Join-Path $ScriptDir 'payload'
@@ -385,7 +391,7 @@ function Copy-SupportFiles([string]$Destination) {
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed for tools (exit $LASTEXITCODE)" }
     & robocopy $payloadDocs $destDocs /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed for docs (exit $LASTEXITCODE)" }
-    foreach ($name in @('README.md', 'Stop-OpenCode.bat', 'Update-OpenCode.bat')) {
+    foreach ($name in @('README.md', 'Restart-OpenCode.bat', 'Stop-OpenCode.bat')) {
         $source = Join-Path $PayloadDir $name
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "payload file not found: $source" }
         Copy-Item -LiteralPath $source -Destination (Join-Path $Destination $name) -Force
@@ -517,7 +523,7 @@ function Write-VersionsFile([string]$Destination, [string]$InstallerPath, [strin
         '- The launcher selects a service port in 28895-28995 (never the installed app default 28894) and writes data\config\opencode\service.json.',
         '- Automatic updates are disabled (RUNE_DIRS_ROOT disables the updater; OPENCODE_DISABLE_AUTOUPDATE=1 is also set).',
         '- On first start the app copies the bundled CLI to data\rune\data\rune-opencode\cli\<version>-x64-<fingerprint>\ and downloads the browser engine on demand into data\rune\state\co.anomaly.opencode\browser-engine.',
-        '- Stop with Stop-OpenCode.bat / tools\Stop-Portable.ps1; update with Update-OpenCode.bat / tools\Update-Portable.ps1.',
+        '- Stop with Stop-OpenCode.bat / tools\Stop-Portable.ps1; restart with Restart-OpenCode.bat; update with tools\Update-Portable.ps1 (or the repo root install.bat -Force).',
         ''
     )
     $path = Join-Path $Destination 'VERSIONS.md'

@@ -70,7 +70,13 @@
 ### 2.1 从 2.5.1 便携版迁移到 2.6.7
 
 2.5.1 和 2.6.7 的 CLI 数据布局一致（`data\data\opencode`、`data\config\opencode`），
-推荐直接使用 maker：
+推荐直接使用仓库根 `install.bat`（只初始化/迁移，不启动；目标已存在时加 `-Force`）：
+
+```bat
+install.bat -DataFrom D:\旧路径\OpenCode-Portable -Force
+```
+
+迁移完成后双击 `Restart-OpenCode.bat` 启动。也可以使用 maker / build.ps1：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1 `

@@ -358,7 +358,7 @@ function Write-VersionsFile {
     $lines.Add('- The launcher selects a service port in 28895-28995 (never the installed app default 28894) and writes data\config\opencode\service.json.')
     $lines.Add('- Automatic updates are disabled (RUNE_DIRS_ROOT disables the updater; OPENCODE_DISABLE_AUTOUPDATE=1 is also set).')
     $lines.Add('- On first start the app copies the bundled CLI to data\rune\data\rune-opencode\cli\<version>-x64-<fingerprint>\ and downloads the browser engine on demand into data\rune\state\co.anomaly.opencode\browser-engine.')
-    $lines.Add('- Stop with Stop-OpenCode.bat / tools\Stop-Portable.ps1; update with Update-OpenCode.bat / tools\Update-Portable.ps1.')
+    $lines.Add('- Stop with Stop-OpenCode.bat / tools\Stop-Portable.ps1; restart with Restart-OpenCode.bat; update with tools\Update-Portable.ps1 (or the repo root install.bat -Force).')
     $path = Join-Path $Root 'VERSIONS.md'
     [System.IO.File]::WriteAllLines($path, [string[]]$lines.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
     return $path
