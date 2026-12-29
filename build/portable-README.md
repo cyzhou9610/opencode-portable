@@ -138,12 +138,15 @@ OpenCode-Portable/
 
 - 端口范围：`28895–28995`，永远不会使用本机原版默认的 `28894`。
 - 服务注册：`data\state\opencode\service.json`（`id/version/url/pid/password`）。
-- 端口配置：`data\config\opencode\service.json`，启动器写入时只含 `{"port":N}`，
-  不复用其它安装的密码/remote 字段。
+- 端口配置：`data\config\opencode\service.json`：启动器只更新 `port` 字段，**保留**
+  已有字段（`remote`/`remote.route`、`remoteAccepted`、`password`、`hostname`、`cors`、
+  `env`、`disabled` 及未知字段）；文件缺失/无效时才写 `{"port":N}`。因此远程访问/配对
+  设置与服务密码在关闭重开/重启后保持不变（与原版安装行为一致）。
 - 只有当注册端口在范围内、PID 仍存活且可执行文件路径属于当前 root、
   `/api/info`（Basic Auth `opencode:<password>`）返回 200 且 `version`/`pid` 匹配时，
   启动器才复用该端口。否则会把不可信的旧注册重命名为
-  `service.json.stale-<时间>`，选择空闲端口并重写配置。
+  `service.json.stale-<时间>`，优先复用配置中仍在 28895–28995 且当前空闲的 `port`，
+  否则选择空闲端口并更新配置（不丢失其它字段）。
 - 若当前 root 已有存活的 Desktop/CLI 进程（官方单实例机制接管），启动器不改写
   注册和端口配置，直接启动。
 - 多个便携副本各自使用自己的端口和注册文件，不会互相串连；停止脚本也只处理指定
@@ -271,9 +274,10 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 -PortableRoot
    可能被约 1 GB 且持续增长的数据库或备份/zip 超过。
 4. **不要只复制部分文件**：移动/复制前先停止进程，整目录复制（含 `data\`）；
    数据路径固定为 `data\data\opencode`、`data\config\opencode` 等。
-5. **不要跨副本/跨安装复制 `service.json`**：`data\config\opencode\service.json` 与
-   `data\state\opencode\service.json` 包含本副本端口/密码；启动器会在首次启动时
-   选择空闲端口并生成自己的注册。
+5. **不要跨副本/跨安装复制 `service.json`**：`data\config\opencode\service.json`
+   （端口、密码、remote/配对设置等）与 `data\state\opencode\service.json` 属于本副本；
+   同一副本重启会保留这些字段，但不同副本/安装之间不要混用，首次启动会生成/选择
+   自己的端口与注册。
 6. 制作/升级阶段只解压官方桌面 ZIP，不运行安装器/安装包 exe；运行便携版时仍会启动
    `OpenCode-Desktop.exe` / `opencode-cli.exe`。若策略禁止运行未签名/未知发布者程序，需自行
    放行；官方程序文件仅改名，内容未修改。

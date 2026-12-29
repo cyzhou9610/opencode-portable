@@ -28,12 +28,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -174,7 +176,15 @@ func main() {
 // when its PID still exists under this root AND /api/info authenticates with
 // the recorded password, reports the same version and PID. Anything else
 // (another copy's service, dead PID, stale password, stale registration) makes
-// the launcher pick a fresh port and rewrite the config registration.
+// the launcher select/update the service port in the config registration.
+//
+// The existing config file is preserved: fields such as remote routing
+// (remote.route), remoteAccepted, password, hostname, cors, env and disabled
+// are kept, and only its "port" is updated. The existing configured port is
+// preferred when it is still inside the portable range and free; otherwise a
+// new free port is selected. This keeps remote access/pairing settings and the
+// service password stable across close/reopen/reboot cycles (an installed app
+// never rewrites this file either).
 //
 // When a Desktop/CLI process for this root is already alive the launcher leaves
 // both the registration and the config untouched and lets the official
@@ -213,15 +223,43 @@ func prepareServicePort(root, dataRoot, expectedVersion, logPath string) (int, e
 		}
 	}
 
-	port, err := findFreePort(servicePortFrom, servicePortTo)
+	chosenPort := 0
+	if existingPort, ok := readServicePort(configPath); ok &&
+		existingPort >= servicePortFrom && existingPort <= servicePortTo {
+		if portFree(existingPort) {
+			chosenPort = existingPort
+			logf(logPath, "preferring existing service config port=%d (currently free)", existingPort)
+		} else {
+			logf(logPath, "existing service config port=%d is busy; selecting another free port", existingPort)
+		}
+	}
+	if chosenPort == 0 {
+		port, err := findFreePort(servicePortFrom, servicePortTo)
+		if err != nil {
+			return 0, err
+		}
+		chosenPort = port
+	}
+	preserved, err := writeServiceConfigPort(configPath, chosenPort)
 	if err != nil {
 		return 0, err
 	}
-	if err := writeServicePortOnly(configPath, port); err != nil {
-		return 0, err
+	preservedFields := "none"
+	if len(preserved) > 0 {
+		preservedFields = strings.Join(preserved, ",")
 	}
-	logf(logPath, "service port=%d written to %q", port, configPath)
-	return port, nil
+	remotePreserved := false
+	passwordPreserved := false
+	for _, field := range preserved {
+		switch field {
+		case "remote":
+			remotePreserved = true
+		case "password":
+			passwordPreserved = true
+		}
+	}
+	logf(logPath, "service port=%d written to %q (preserved existing config fields: %s; remote=%t password=%t)", chosenPort, configPath, preservedFields, remotePreserved, passwordPreserved)
+	return chosenPort, nil
 }
 
 // serviceRegistrationPath is the sidecar registration written by the CLI
@@ -440,32 +478,101 @@ func portListening(port int) bool {
 	return true
 }
 
+func portFree(port int) bool {
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return false
+	}
+	_ = listener.Close()
+	return true
+}
+
 func findFreePort(from, to int) (int, error) {
 	for port := from; port <= to; port++ {
-		listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err != nil {
-			continue
+		if portFree(port) {
+			return port, nil
 		}
-		_ = listener.Close()
-		return port, nil
 	}
 	return 0, fmt.Errorf("no free TCP port in %d-%d", from, to)
 }
 
-// writeServicePortOnly replaces the config registration with an object that
-// carries only the chosen port. Passwords and remote routing from another
-// installation must never be reused; the sidecar generates a fresh password
-// when it starts.
-func writeServicePortOnly(path string, port int) error {
-	content, err := json.MarshalIndent(map[string]int{"port": port}, "", "  ")
+// readServiceConfigObject reads an existing service config as a generic JSON
+// object. Invalid JSON, non-object JSON (null/array/scalar) and unreadable
+// files are reported as absent so the caller can start from an empty object.
+func readServiceConfigObject(path string) (map[string]interface{}, bool) {
+	content, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, false
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(content)))
+	decoder.UseNumber()
+	var obj map[string]interface{}
+	if err := decoder.Decode(&obj); err != nil || obj == nil {
+		return nil, false
+	}
+	var trailing interface{}
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return nil, false
+	}
+	return obj, true
+}
+
+// writeServiceConfigPort updates only the "port" field of the service config.
+// All existing fields (remote/remoteAccepted/password/hostname/cors/env/
+// disabled and any unknown fields) are preserved verbatim; a missing or
+// invalid config becomes {"port": N}. It returns the sorted list of preserved
+// non-port top-level fields for logging. The file is written via a temp file
+// in the same directory and renamed into place with mode 0644.
+func writeServiceConfigPort(path string, port int) ([]string, error) {
+	obj, ok := readServiceConfigObject(path)
+	preserved := make([]string, 0)
+	if !ok {
+		obj = map[string]interface{}{}
+	} else {
+		for key := range obj {
+			if key == "port" {
+				continue
+			}
+			preserved = append(preserved, key)
+		}
+		sort.Strings(preserved)
+	}
+	obj["port"] = port
+	content, err := json.MarshalIndent(obj, "", "  ")
+	if err != nil {
+		return nil, err
 	}
 	content = append(content, '\n')
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
 	}
-	return os.WriteFile(path, content, 0o644)
+	tmp, err := os.CreateTemp(dir, "service.json.tmp-*")
+	if err != nil {
+		return nil, err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(content); err != nil {
+		_ = tmp.Close()
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return nil, err
+	}
+	cleanup = false
+	return preserved, nil
 }
 
 // shouldScrubEnv reports whether an inherited environment variable could

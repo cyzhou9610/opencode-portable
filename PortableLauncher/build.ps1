@@ -13,6 +13,11 @@ $root = Split-Path -Parent $here
 if (-not $OutputPath) {
     $OutputPath = Join-Path $root 'OpenCode-Portable\OpenCodeStart.exe'
 }
+elseif (-not [System.IO.Path]::IsPathRooted($OutputPath)) {
+    # Resolve relative paths against the caller's current directory before
+    # Push-Location changes it (e.g. -OutputPath build\OpenCodeStart-2.6.7.exe).
+    $OutputPath = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $OutputPath))
+}
 if (-not $GoExe) {
     $candidates = @(
         (Join-Path $env:ProgramFiles 'Go\bin\go.exe'),

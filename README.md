@@ -87,7 +87,9 @@ python tools\migrate.py --portable-root OpenCode-Portable
 `OpenCode-Desktop.dll`，由官方 `opencode-desktop.exe` / `opencode-desktop.dll` 改名）
 + `opencode-cli.exe` sidecar；数据通过官方 `RUNE_DIRS_ROOT`、XDG 变量、便携
 profile 和 `TEMP` 重定向到 `OpenCode-Portable\data\`；启动器选择 28895–28995 端口
-（避开原版 28894）；没有 Electron、`app.asar` 或 14 字节补丁，也不需要 7-Zip。
+（避开原版 28894），更新 `data\config\opencode\service.json` 时只改 `port`，保留
+`remote`/`remoteAccepted`/`password` 等字段（关闭重开/重启后远程访问与配对不丢）；
+没有 Electron、`app.asar` 或 14 字节补丁，也不需要 7-Zip。
 
 ## 已知限制
 

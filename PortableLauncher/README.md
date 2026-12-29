@@ -76,10 +76,15 @@ Otherwise:
   are left untouched so the official single-instance mechanism handles the
   hand-off, and the launcher just starts the app.
 - Otherwise the stale registration is renamed to
-  `service.json.stale-<timestamp>`, a free port is chosen, and
-  `<root>\data\config\opencode\service.json` is rewritten as a port-only object
-  (`{"port":N}`) so no password or remote routing from another install is
-  reused.
+  `service.json.stale-<timestamp>`; the existing config's `port` is preferred
+  when it is inside 28895-28995 and currently free (otherwise a free port is
+  chosen), and `<root>\data\config\opencode\service.json` is updated by
+  preserving all existing fields (`remote`/`remote.route`, `remoteAccepted`,
+  `password`, `hostname`, `cors`, `env`, `disabled`, and any unknown fields)
+  and only setting `"port": N`. A missing or invalid config is written as
+  `{"port":N}`. This keeps remote access/pairing settings and the service
+  password stable across close/reopen/reboot cycles (matching the installed
+  app, which never rewrites this file).
 
 ## Build and test
 

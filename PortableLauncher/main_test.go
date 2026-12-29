@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -484,22 +485,207 @@ func TestPrepareServicePortQuarantineFailureReturnsError(t *testing.T) {
 	}
 }
 
-func TestWriteServicePortOnlyDropsOtherFields(t *testing.T) {
-	path := writeTempService(t, `{"port":28894,"password":"old","remote":{"route":"x"}}`)
-	if err := writeServicePortOnly(path, 28898); err != nil {
-		t.Fatalf("write service port: %v", err)
+func freePortInRange(t *testing.T) int {
+	t.Helper()
+	for port := servicePortFrom; port <= servicePortTo; port++ {
+		listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err == nil {
+			_ = listener.Close()
+			return port
+		}
 	}
+	t.Skip("no free port in the portable range")
+	return 0
+}
+
+func assertPreservedServiceConfig(t *testing.T, path string, wantPort int) {
+	t.Helper()
 	content, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read back: %v", err)
+		t.Fatalf("read config: %v", err)
+	}
+	if !strings.HasSuffix(string(content), "\n") {
+		t.Fatalf("config is not newline-terminated: %q", content)
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal(content, &obj); err != nil {
+		t.Fatalf("parse config: %v: %s", err, content)
+	}
+	if got := int(obj["port"].(float64)); got != wantPort {
+		t.Fatalf("port=%d, want %d: %s", got, wantPort, content)
+	}
+	if got := obj["password"]; got != "keep-secret" {
+		t.Fatalf("password=%v, want keep-secret: %s", got, content)
+	}
+	if got := obj["remoteAccepted"]; got != true {
+		t.Fatalf("remoteAccepted=%v, want true: %s", got, content)
+	}
+	if got := obj["hostname"]; got != "keep-host" {
+		t.Fatalf("hostname=%v, want keep-host: %s", got, content)
+	}
+	if got := obj["disabled"]; got != false {
+		t.Fatalf("disabled=%v, want false: %s", got, content)
+	}
+	remote, ok := obj["remote"].(map[string]interface{})
+	if !ok || remote["route"] != "keep-route" {
+		t.Fatalf("remote.route not preserved: %s", content)
+	}
+	env, ok := obj["env"].(map[string]interface{})
+	if !ok || env["PAIR_TEST"] != "1" {
+		t.Fatalf("env not preserved: %s", content)
+	}
+	cors, ok := obj["cors"].([]interface{})
+	if !ok || len(cors) != 1 || cors[0] != "http://example.test" {
+		t.Fatalf("cors not preserved: %s", content)
+	}
+}
+
+const richServiceConfigFormat = `{
+  "port": %d,
+  "password": "keep-secret",
+  "remote": {"route": "keep-route", "enabled": true},
+  "remoteAccepted": true,
+  "hostname": "keep-host",
+  "cors": ["http://example.test"],
+  "env": {"PAIR_TEST": "1"},
+  "disabled": false,
+  "unknown": {"nested": 1}
+}
+`
+
+func writeRichServiceConfig(t *testing.T, path string, port int) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir service config dir: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(richServiceConfigFormat, port)), 0o644); err != nil {
+		t.Fatalf("write rich service config: %v", err)
+	}
+}
+
+func TestWriteServiceConfigPortPreservesAllOtherFields(t *testing.T) {
+	path := writeTempService(t, fmt.Sprintf(richServiceConfigFormat, 28894))
+	preserved, err := writeServiceConfigPort(path, 28898)
+	if err != nil {
+		t.Fatalf("write service config port: %v", err)
+	}
+	wantFields := "cors,disabled,env,hostname,password,remote,remoteAccepted,unknown"
+	if got := strings.Join(preserved, ","); got != wantFields {
+		t.Fatalf("preserved fields=%q, want %q", got, wantFields)
 	}
 	port, ok := readServicePort(path)
 	if !ok || port != 28898 {
 		t.Fatalf("got port=%d ok=%v, want 28898 true", port, ok)
 	}
-	for _, forbidden := range []string{"password", "remote", "old"} {
-		if strings.Contains(string(content), forbidden) {
-			t.Fatalf("written service.json still contains %q: %s", forbidden, content)
+	assertPreservedServiceConfig(t, path, 28898)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal(content, &obj); err != nil {
+		t.Fatalf("parse back: %v", err)
+	}
+	unknown, ok := obj["unknown"].(map[string]interface{})
+	if !ok || int(unknown["nested"].(float64)) != 1 {
+		t.Fatalf("unknown field not preserved: %s", content)
+	}
+}
+
+func TestWriteServiceConfigPortWritesPortOnlyForMissingOrInvalidConfig(t *testing.T) {
+	cases := []struct {
+		name    string
+		exists  bool
+		content string
+	}{
+		{name: "missing", exists: false},
+		{name: "empty", exists: true, content: ""},
+		{name: "bad-json", exists: true, content: "{"},
+		{name: "array", exists: true, content: `[{"port":1}]`},
+		{name: "null", exists: true, content: `null`},
+		{name: "scalar", exists: true, content: `"not-an-object"`},
+		{name: "trailing", exists: true, content: `{"port":1} extra`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "service.json")
+			if tc.exists {
+				if err := os.WriteFile(path, []byte(tc.content), 0o644); err != nil {
+					t.Fatalf("write config: %v", err)
+				}
+			}
+			preserved, err := writeServiceConfigPort(path, 28899)
+			if err != nil {
+				t.Fatalf("write service config port: %v", err)
+			}
+			if len(preserved) != 0 {
+				t.Fatalf("preserved=%v, want none", preserved)
+			}
+			content, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read config: %v", err)
+			}
+			var obj map[string]interface{}
+			if err := json.Unmarshal(content, &obj); err != nil {
+				t.Fatalf("parse config: %v", err)
+			}
+			if len(obj) != 1 || int(obj["port"].(float64)) != 28899 {
+				t.Fatalf("config should contain only port 28899: %s", content)
+			}
+			if tmp, _ := filepath.Glob(filepath.Join(dir, "service.json.tmp-*")); len(tmp) != 0 {
+				t.Fatalf("leftover temp files: %v", tmp)
+			}
+		})
+	}
+}
+
+func TestPrepareServicePortPreservesConfigAndPrefersExistingPort(t *testing.T) {
+	root := testRoot(t)
+	dataRoot := t.TempDir()
+	port := freePortInRange(t)
+	configPath := serviceConfigPath(dataRoot)
+	writeRichServiceConfig(t, configPath, port)
+
+	got, err := prepareServicePort(root, dataRoot, "2.6.7", "")
+	if err != nil {
+		t.Fatalf("prepare service port: %v", err)
+	}
+	if got != port {
+		t.Fatalf("got port %d, want preferred existing free port %d", got, port)
+	}
+	assertPreservedServiceConfig(t, configPath, port)
+}
+
+func TestPrepareServicePortPreservesConfigWhenExistingPortBusy(t *testing.T) {
+	root := testRoot(t)
+	dataRoot := t.TempDir()
+	var listener net.Listener
+	busyPort := 0
+	for port := servicePortFrom; port <= servicePortTo; port++ {
+		ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err == nil {
+			listener = ln
+			busyPort = port
+			break
 		}
 	}
+	if listener == nil {
+		t.Skip("no free port in the portable range")
+	}
+	defer listener.Close()
+	configPath := serviceConfigPath(dataRoot)
+	writeRichServiceConfig(t, configPath, busyPort)
+
+	got, err := prepareServicePort(root, dataRoot, "2.6.7", "")
+	if err != nil {
+		t.Fatalf("prepare service port: %v", err)
+	}
+	if got == busyPort {
+		t.Fatalf("selected busy existing port %d", got)
+	}
+	if got < servicePortFrom || got > servicePortTo {
+		t.Fatalf("new port %d outside %d-%d", got, servicePortFrom, servicePortTo)
+	}
+	assertPreservedServiceConfig(t, configPath, got)
 }
