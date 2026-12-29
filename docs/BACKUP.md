@@ -168,7 +168,7 @@ python -c "import zipfile; z=zipfile.ZipFile(r'<root>\backup\portable-20261229.z
 # 最简单（仓库根目录）：只初始化/刷新、不启动、保留 data；完成后双击 Restart-OpenCode.bat 启动
 install.bat -Force
 # 或指定版本
-install.bat -Version 2.6.7 -Installer D:\downloads\opencode-desktop-win-x64-v2.6.7.exe -Force
+install.bat -Version 2.6.7 -Zip D:\downloads\opencode-desktop-win-x64-v2.6.7.zip -Force
 
 # 在便携包根目录运行（默认 root = tools 的父目录，即使携根；运行中会拒绝升级）
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
@@ -176,9 +176,9 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
 # 从项目根目录运行（脚本在项目根 tools 时，默认自动找 .\OpenCode-Portable）
 powershell -ExecutionPolicy Bypass -File OpenCode-Portable\tools\Update-Portable.ps1
 
-# 使用本地官方安装包（2.6.7 内置 SHA256 仍会校验）
+# 使用本地官方桌面 ZIP（2.6.7 内置 SHA256/大小仍会校验）
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
-  -Installer D:\downloads\opencode-desktop-win-x64-v2.6.7.exe -Version 2.6.7
+  -Zip D:\downloads\opencode-desktop-win-x64-v2.6.7.zip -Version 2.6.7
 
 # 显式指定便携根 / 同版本重装
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
@@ -188,8 +188,8 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
 > 升级前先运行 `tools\Stop-Portable.ps1`（或托盘退出）停止当前目录进程；
 > `Update-Portable.ps1` 检测到运行中会拒绝升级（不 taskkill、不全局杀进程），
 > `install.bat -Force` 会先备份/刷新程序与支持文件但保留 `data`。
-> 2.6.7 升级只需 PowerShell + 官方安装包（官方安装器 `--stage` 解包），
-> **不需要 Node.js、7-Zip 或 asar 补丁**。升级前建议 `backup_portable.py` 备份
+> 2.6.7 升级只需 PowerShell + 官方桌面 ZIP（.NET 直接解压，**不运行安装器/安装包 exe，
+> 也不执行解压出的任何 exe**），**不需要 Node.js、7-Zip 或 asar 补丁**。升级前建议 `backup_portable.py` 备份
 > data；`Update-Portable.ps1` 失败会自动回滚到升级前程序备份。
 
 参数：
@@ -197,7 +197,7 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
 | 参数 | 默认 | 说明 |
 | --- | --- | --- |
 | `-Version` | `2.6.7` | 目标版本 |
-| `-Installer` | 空 | 本地官方安装包；为空则从 `https://opencode.ai/files/bin/<version>/opencode-desktop-win-x64.exe` 下载 |
+| `-Zip` | 空 | 本地官方桌面 ZIP（`opencode-desktop-win-x64-v<version>.zip`）；为空则从 `https://opencode.ai/files/bin/<version>/opencode-desktop-win-x64.zip` 下载（2.6.7 pinned；其它版本用 update feed，仅版本匹配时） |
 | `-PortableRoot` | 自动解析 | 脚本在 `<root>\tools` 时为该 tools 的父目录；脚本在项目根 `tools` 时自动找 `OpenCode-Portable` 子目录；找不到会提示显式指定 |
 | `-Force` | 关 | 版本相同也重新安装（不绕过运行中检查） |
 
@@ -213,23 +213,23 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
    在运行。检测到就拒绝升级，绝不杀进程（`-Force` 也不会绕过）。当前版本已等于
    目标版本且未加 `-Force` 时输出 `up-to-date` 并 exit 0。
 2. 读取当前版本（`<root>\opencode-cli.version`）。
-3. 确定安装包 SHA256：内置 pinned hash 表包含 2.6.7
-   `A1C01F9824289EAB1DBF34ABCF0BAF4C96D2BFCCA121EB4F81AE53109B0C120C`；
-   其它版本从 GitHub release 的
-   `https://github.com/anomalyco/opencode/releases/download/v<version>/SHA256SUMS`
-   获取 `opencode-desktop-win-x64.exe` 条目（SHA256SUMS 不可达且没有本地 `-Installer`
-   时报错）。未提供 `-Installer` 时下载到 `%TEMP%\opencode-update-<version>\` 并校验；
-   提供 `-Installer` 时校验其哈希。
-4. 用官方安装器 `--stage --dir <临时目录>\app` 解包（等待退出，退出码必须为 0），
-   在临时目录定位 `.app.prestage-*`；不写注册表/快捷方式。
-5. 校验 staged 内容：`opencode-desktop.exe`、`opencode-desktop.dll`、
+3. 确定官方桌面 ZIP 来源与校验值：内置 pinned 表包含 2.6.7
+   `C5194E0850742C79403496AF2F9C116312911678E1F84B6EB7ACA7BB115AD5F8`
+   （209,019,258 bytes，URL `https://opencode.ai/files/bin/2.6.7/opencode-desktop-win-x64.zip`）；
+   其它版本读取 update feed `https://opencode.ai/update/api/latest/desktop/opencode` 的
+   `metadata.targets["windows-x64"]`（仅当 feed 版本匹配目标；否则需本地 `-Zip`）。
+   未提供 `-Zip` 时下载到 `%TEMP%\opencode-update-<version>\opencode-desktop-win-x64-v<version>.zip`
+   并校验；提供 `-Zip` 时校验其 SHA256/大小。旧 `-Installer` 参数会被明确拒绝。
+4. 用 .NET `ZipFile` 把官方桌面 ZIP 直接解压到临时目录（含 zip-slip 路径校验）；
+   **不执行安装器/安装包 exe，也不执行解压出的任何 exe**；不写注册表/快捷方式。
+5. 校验解压内容：`opencode-desktop.exe`、`opencode-desktop.dll`、
    `opencode-cli.exe`、`opencode-cli.version`、`notification-icon.png`、`LICENSE`、
-   `THIRD_PARTY_NOTICES.md`、`i18n/` 齐全且非空；`opencode-cli.version` 等于目标版本；
-   `opencode-desktop.exe --version` 输出包含 `opencode-rune <version>`。
+   `THIRD_PARTY_NOTICES.md`、`i18n/` 齐全且非空；`opencode-cli.version`、DLL
+   FileVersion/ProductVersion 等于目标版本；2.6.7 额外校验 exe/dll/cli 的 pinned SHA256。
 6. 再次确认没有便携进程；**先备份**当前程序文件到
    `<root>\backup\program-<旧版本>-<UTC 时间戳>\`（robocopy，排除 `data` 和
    `backup`），并确认备份里有 exe/dll/cli。
-7. 替换程序文件：staged 根条目按映射
+7. 替换程序文件：解压出的根条目按映射
    `opencode-desktop.exe`→`OpenCode-Desktop.exe`、
    `opencode-desktop.dll`→`OpenCode-Desktop.dll`、其它同名复制；
    保留 `OpenCodeStart.exe`、`data`、`tools`、`docs`、README/support 文件。
@@ -237,16 +237,16 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
    Electron 的 `*.dll`、`LICENSE.electron.txt`、`LICENSES.chromium.html`、
    `snapshot_blob.bin` 等）一并清理；`data`/`backup`/`tools`/`docs` 不动。
 8. 核对安装后的 `OpenCode-Desktop.exe` / `OpenCode-Desktop.dll` /
-   `opencode-cli.exe` 与 staged 文件 SHA256 逐字节一致；核对
+   `opencode-cli.exe` 与解压出的文件 SHA256 逐字节一致；核对
    `opencode-cli.version` 等于目标版本、启动器哈希未变、`data` 仍存在、
    `resources\app.asar` 不存在。任何一步失败自动用备份 robocopy 回滚（排除
    `data`/`backup`）。
-9. 更新 `VERSIONS.md`（版本、安装包名/SHA256/大小、程序文件 SHA256/大小、启动器
+9. 更新 `VERSIONS.md`（版本、Source archive 名称/URL/SHA256/大小、程序文件 SHA256/大小、启动器
    哈希/大小、说明）并重新生成 `SHA256SUMS.txt`（大写 SHA256 + 两个空格 + `/`
    相对路径，排除 `data/*`、`backup/*`、`SHA256SUMS.txt` 自身），并自检新
    `OpenCode-Desktop.exe` 哈希已列入。
 10. stdout 输出 JSON：`status`、`previous_version`、`version`、`portable_root`、
-    `installer`、`installer_sha256`、`backup_path`、`staged_payload`、
+    `source_archive`、`source_archive_name`、`source_archive_sha256`、`backup_path`、`extracted_source`、
     `legacy_electron_removed`、`launcher_preserved`、`launcher_sha256`、
     `program_files`（`OpenCode-Desktop.exe` / `OpenCode-Desktop.dll` /
     `opencode-cli.exe` 的 sha256+size）、`versions_md`、`sha256sums`、
@@ -270,11 +270,11 @@ robocopy "<root>\backup\program-<旧版本>-<时间戳>" "<root>" /MIR /XJ `
 
 注意：
 
-- `Update-Portable.ps1` 不运行安装向导、不写注册表、不改环境变量；只以
-  `--stage --dir` 调用官方安装器解包到临时目录。2.6 没有 `app-update.yml` 或
+- `Update-Portable.ps1` 不运行安装向导/安装器、不运行任何下载或解压出的 exe、不写注册表、
+  不改环境变量；只用 .NET `ZipFile` 直接解压官方桌面 ZIP。2.6 没有 `app-update.yml` 或
   `app.asar`，无需删除/打补丁。
-- 升级只替换程序文件，`data` 原样保留；降级同样可用 `-Installer` 指向旧版安装包
-  （若官方仍提供 SHA256SUMS，或该版本在 pinned 表中）。
+- 升级只替换程序文件，`data` 原样保留；降级同样可用 `-Zip` 指向旧版桌面 ZIP
+  （若该版本在 pinned 表中，或当前 update feed 版本匹配，或本地 ZIP 提供）。
 - 若便携目录中的 `OpenCodeStart.exe` 启动器被替换，脚本会检测到哈希变化并回滚。
 - 从 2.5.1 Electron 便携包升级到 2.6.7 时，CLI 数据（`data\data\opencode`、
   `data\config\opencode`）保持不变；首次启动 2.6.7 会升级数据库 schema，旧

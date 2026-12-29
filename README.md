@@ -9,8 +9,10 @@
 
 1. 下载本仓库（或 Release 源码包），保持目录完整。
 2. **双击根目录 `install.bat`**：只做初始化，不会自动启动。首次运行会自动下载官方 2.6.7
-   安装包、用 `maker\Make-Portable.ps1` 生成 `OpenCode-Portable\`。
-   官方安装包用 `--stage --dir` 解包；maker 不需要 7-Zip、Node.js、Python 或 Go。
+   桌面 ZIP（`opencode-desktop-win-x64-v2.6.7.zip`）、用 `maker\Make-Portable.ps1` 直接解压
+   生成 `OpenCode-Portable\`。**不会运行安装器/安装包 exe，也不执行解压出的任何 exe**
+   （只做 SHA256/大小/文件元数据校验），没有安装权限的机器也能用；maker 不需要 7-Zip、
+   Node.js、Python 或 Go。
 3. 初始化完成后**双击根目录 `Restart-OpenCode.bat`** 启动；也可以在便携目录内双击
    `OpenCode-Portable\Restart-OpenCode.bat` 或直接运行 `OpenCode-Portable\OpenCodeStart.exe`
    （**必须经它启动**）。
@@ -21,7 +23,7 @@
 
 三个入口职责分开：
 
-- `install.bat`：**只初始化**（不启动）。首次生成，以及重建/迁移/升级（`-DataFrom`、`-Installer`、
+- `install.bat`：**只初始化**（不启动）。首次生成，以及重建/迁移/升级（`-DataFrom`、`-Zip`、
   `-Force`、`-Version`、`-PortableDir` 等参数会传给 maker；`-PortableDir` 对应 maker 的
   `-OutputDir`）。如果 `OpenCode-Portable\OpenCodeStart.exe` 已存在且不带参数，只提示已初始化、
   不重复构建；需要重新生成/升级请运行 `install.bat -Force`（或 `-Version <版本> -Force`）。
@@ -69,9 +71,9 @@ python tools\migrate.py --portable-root OpenCode-Portable
 - **完整重建**：[`build.ps1`](build.ps1) 先编译 Go 启动器
   （`build\OpenCodeStart-2.6.7.exe`，需要 Go），再调用
   [`maker\Make-Portable.ps1`](maker/Make-Portable.ps1) 打包（只需 PowerShell +
-  官方安装包，**无需 7z/Node/asar**）。支持 `-PortableDir`、`-DataFrom`、`-Force`、
-  `-Installer`、`-Launch`。
-- **自动制作器**（纯 PowerShell + 官方安装包，无需 7-Zip/Node/Go/Python）：
+  官方桌面 ZIP，**无需 7z/Node/asar**；ZIP 直接解压，不执行安装器/任何 exe）。支持
+  `-PortableDir`、`-DataFrom`、`-Force`、`-Zip`、`-Launch`。
+- **自动制作器**（纯 PowerShell + 官方桌面 ZIP，无需 7-Zip/Node/Go/Python）：
   [`maker\Make-Portable.ps1`](maker/Make-Portable.ps1)（根 `install.bat` 解压
   [`dist\OpenCodePortableMaker.zip`](dist/README.md) 到 `_maker\` 并调用
   `Make-Portable.ps1 -NoLaunch`；zip 缺失时会从 GitHub raw 下载）。

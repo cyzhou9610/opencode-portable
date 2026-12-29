@@ -1,6 +1,6 @@
 # OpenCode Desktop 2.6.7 Windows 绿色便携版
 
-本目录是 **OpenCode Desktop 2.6.7**（官方 win-x64 安装包，2026-12-22）的绿色便携副本：
+本目录是 **OpenCode Desktop 2.6.7**（官方 win-x64 桌面 ZIP 直接解压制作，不运行安装器/exe）的绿色便携副本：
 不安装、不需要管理员权限、不使用系统级环境变量，配置、会话数据、缓存、应用状态和
 日志全部保存在本目录内。
 
@@ -209,32 +209,35 @@ powershell -ExecutionPolicy Bypass -File maker\Make-Portable.ps1 `
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
 ```
 
-`install.bat` 已把 `-Force`、`-Version`、`-Installer`、`-DataFrom` 等参数传给
+`install.bat` 已把 `-Force`、`-Version`、`-Zip`、`-DataFrom` 等参数传给
 `Make-Portable.ps1`，刷新程序/支持文件时保留 `data` 和 `backup`（升级前建议先备份）。
 也可以命令行运行 `tools\Update-Portable.ps1`（默认 root = `tools` 的父目录，即本目录）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1
 
-# 指定本地官方安装包 / 显式 root / 同版本重装
+# 指定本地官方桌面 ZIP / 显式 root / 同版本重装
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 `
-  -Version 2.6.7 -Installer D:\downloads\opencode-desktop-win-x64-v2.6.7.exe -Force
+  -Version 2.6.7 -Zip D:\downloads\opencode-desktop-win-x64-v2.6.7.zip -Force
 powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 -PortableRoot D:\OpenCode-Portable
 ```
 
-- 默认目标版本 `2.6.7`；内置官方安装包 SHA256（2.6.7：
-  `A1C01F9824289EAB1DBF34ABCF0BAF4C96D2BFCCA121EB4F81AE53109B0C120C`）；其它版本会从
-  GitHub release 的 `SHA256SUMS` 获取 `opencode-desktop-win-x64.exe` 的哈希。
-  安装包 URL：`https://opencode.ai/files/bin/<version>/opencode-desktop-win-x64.exe`。
-- 用官方安装器 `--stage --dir <临时目录>\app` 解包（自动找
-  `.app.prestage-*`），校验 `opencode-cli.version`、DLL 版本和
-  `opencode-desktop.exe --version`；不需要 7-Zip、Node.js，也不打 asar 补丁。
+- 默认目标版本 `2.6.7`；来源是官方桌面 ZIP `opencode-desktop-win-x64-v2.6.7.zip`
+  （209,019,258 bytes，SHA256
+  `C5194E0850742C79403496AF2F9C116312911678E1F84B6EB7ACA7BB115AD5F8`），URL：
+  `https://opencode.ai/files/bin/2.6.7/opencode-desktop-win-x64.zip`。其它版本从 update feed
+  `https://opencode.ai/update/api/latest/desktop/opencode` 的
+  `metadata.targets["windows-x64"]` 获取（仅当 feed 版本与目标匹配；否则需本地 `-Zip`）。
+- 用 .NET `ZipFile` 直接解压到临时目录（带 zip-slip 校验；**不执行安装器/安装包 exe，
+  也不执行解压出的任何 exe**），校验 `opencode-cli.version`、DLL FileVersion/ProductVersion
+  与 2.6.7 程序文件 pinned SHA256；不需要 7-Zip、Node.js，也不打 asar 补丁。旧的
+  `-Installer` 参数会被明确拒绝并提示改用 `-Zip`。
 - 升级前把当前程序文件备份到 `backup\program-<旧版本>-<UTC 时间戳>\`（排除
   `data`、`backup`），然后替换程序文件（映射
   `opencode-desktop.exe`→`OpenCode-Desktop.exe`、`opencode-desktop.dll`→`OpenCode-Desktop.dll`）。
   若从 2.5.1 Electron 包升级，会清理旧 Electron 程序文件；`OpenCodeStart.exe`、
   `data`、`tools`、`docs`、README 等保留。
-- 替换后逐字节校验新程序文件与 staged 文件一致；任何一步失败都会自动用备份
+- 替换后逐字节校验新程序文件与解压出的文件一致；任何一步失败都会自动用备份
   robocopy 回滚；随后重建 `SHA256SUMS.txt` 并更新 `VERSIONS.md`。
 - 检测到本便携目录有进程运行时会拒绝升级（不杀进程）；请先运行
   `tools\Stop-Portable.ps1`（或托盘退出）再升级。`-Force` 仅用于同版本重装，
@@ -245,13 +248,14 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 -PortableRoot
 
 - 目录内文件 SHA256 见 `SHA256SUMS.txt`（大写哈希 + 两个空格 + `/` 相对路径；
   排除 `data/*`、`backup/*`、`SHA256SUMS.txt` 自身、`__pycache__`/`*.pyc`）。
-- 版本、官方安装包 URL/SHA256/大小、源码 commit、`OpenCode-Desktop.exe` /
+- 版本、官方桌面 ZIP（`Source archive`）URL/SHA256/大小、源码 commit、`OpenCode-Desktop.exe` /
   `OpenCode-Desktop.dll` / `opencode-cli.exe` / `OpenCodeStart.exe` 的大小与 SHA256
   见 `VERSIONS.md`。
 - 重新制作：项目根 `build.ps1` 会先编译 Go 启动器（需要 Go），再调用
-  `maker\Make-Portable.ps1`（只需 PowerShell + 官方安装包）。maker 不需要
+  `maker\Make-Portable.ps1`（只需 PowerShell + 官方桌面 ZIP）。maker 不需要
   7-Zip/Node/Go；`data\` 在 `-Force` 刷新时保留，`-DataFrom` 可迁移旧数据。
-- 2.6.7 官方事实：安装包 166,459,784 bytes；源码 commit
+- 2.6.7 官方事实：桌面 ZIP 209,019,258 bytes、SHA256
+  `C5194E0850742C79403496AF2F9C116312911678E1F84B6EB7ACA7BB115AD5F8`（制作/升级直接解压，不运行安装器）；源码 commit
   `e78283a2217c8c7501c5b45a4687ab1781f8e8c2`；官方文件
   `opencode-desktop.exe` 343,432 bytes、`opencode-desktop.dll` 167,098,248 bytes、
   `opencode-cli.exe` 273,401,224 bytes。
@@ -270,7 +274,9 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 -PortableRoot
 5. **不要跨副本/跨安装复制 `service.json`**：`data\config\opencode\service.json` 与
    `data\state\opencode\service.json` 包含本副本端口/密码；启动器会在首次启动时
    选择空闲端口并生成自己的注册。
-6. 若系统禁止运行未签名/未知发布者程序，需自行放行；官方程序文件仅改名，内容未修改。
+6. 制作/升级阶段只解压官方桌面 ZIP，不运行安装器/安装包 exe；运行便携版时仍会启动
+   `OpenCode-Desktop.exe` / `opencode-cli.exe`。若策略禁止运行未签名/未知发布者程序，需自行
+   放行；官方程序文件仅改名，内容未修改。
 7. 迁移过来的全局配置里如果有 `mcp.servers.browse`，其 command 可能指向旧机器的
    绝对路径；换机器后若该文件不存在，browse MCP 会启动失败，但不影响 Desktop、
    模型、会话和 Skills；可在 `data\config\opencode\opencode.json` 里改为本机路径或

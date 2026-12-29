@@ -25,22 +25,22 @@
 | 项目 | 实际值 |
 | --- | --- |
 | 最新版本 | 2.6.7（releaseDate 2026-12-22T10:03:19Z） |
-| 安装包 URL | `https://opencode.ai/files/bin/2.6.7/opencode-desktop-win-x64.exe` |
-| 安装包 SHA256 | `A1C01F9824289EAB1DBF34ABCF0BAF4C96D2BFCCA121EB4F81AE53109B0C120C` |
-| 安装包大小 | 166,459,784 bytes |
+| 官方桌面 ZIP URL | `https://opencode.ai/files/bin/2.6.7/opencode-desktop-win-x64.zip` |
+| 桌面 ZIP SHA256 | `C5194E0850742C79403496AF2F9C116312911678E1F84B6EB7ACA7BB115AD5F8` |
+| 桌面 ZIP 大小 | 209,019,258 bytes（133 文件，解压与 `build\opencode-2.6.7-stage` 逐字节一致） |
 | GitHub tag commit | `e78283a2217c8c7501c5b45a4687ab1781f8e8c2` |
-| 安装器类型 | 自研 Rust 安装器（非 NSIS），内嵌 `.tar.zst` 应用包 |
+| 官方安装包（旧方案，不执行） | 自研 Rust 安装器 `opencode-desktop-win-x64-v2.6.7.exe`（166,459,784 bytes / `A1C01F9824289EAB1DBF34ABCF0BAF4C96D2BFCCA121EB4F81AE53109B0C120C`）；2.6.7 制作/升级不再运行它 |
 
 **2.6 架构变化（重要）**：
 
-- 不再是 Electron：官方安装包是 `opencode-rune-setup`，安装目录包含：
+- 不再是 Electron：官方桌面 ZIP / 安装目录包含：
   - `opencode-desktop.exe`（thin loader，343,432 bytes，FileVersion 为 1.1.1）
   - `opencode-desktop.dll`（真正的 2.6.7 应用，167,098,248 bytes，FileVersion 2.6.7）
   - `opencode-cli.exe`（官方 Bun 编译 CLI/sidecar，273,401,224 bytes，`opencode v2.6.7`）
   - `opencode-cli.version`（内容 `2.6.7`）
   - `i18n/`（多语言）、`notification-icon.png`、`LICENSE`、`THIRD_PARTY_NOTICES.md`
-- 安装器支持 `--stage --dir <目录>`：只把内嵌 payload 解包预热到目标同级 `.<name>.prestage-<tag>` 目录，不写注册表、不建快捷方式（已在本机实测）。
-- `opencode-desktop.exe` 是 thin loader：**加载与自己同路径、扩展名为 `.dll` 的文件**。因此改名时必须把 `opencode-desktop.exe` 和 `opencode-desktop.dll` 同步改为 `OpenCode-Desktop.exe` / `OpenCode-Desktop.dll`（已实测改名后可正常启动、`--version` 输出 `opencode-rune 2.6.7 (stable)`）。
+- 官方 CDN 直接提供桌面包 ZIP（`opencode-desktop-win-x64-v2.6.7.zip`，133 文件），可用 .NET `ZipFile` 直接解压；update feed `https://opencode.ai/update/api/latest/desktop/opencode` 的 `metadata.targets["windows-x64"]` 给出 url/size/sha256。制作/升级**不执行安装器/安装包 exe，也不执行解压出的任何 exe**（修复受限机器无法运行安装器的问题）。
+- `opencode-desktop.exe` 是 thin loader：**加载与自己同路径、扩展名为 `.dll` 的文件**。因此改名时必须把 `opencode-desktop.exe` 和 `opencode-desktop.dll` 同步改为 `OpenCode-Desktop.exe` / `OpenCode-Desktop.dll`（已实测改名后可正常启动）。
 - 2.6 应用仍使用 `opencode-cli.exe serve --service` 作为本地服务（Bun CLI，数据库仍是 `opencode.db`，与 2.5.1 数据同源），服务端口由 CLI 配置 `service.json` 控制。
 
 ### 2.2 2.6 的官方便携/隔离钩子（源码 + 实测）
@@ -152,24 +152,24 @@ OpenCode-Portable/
 
 > 注：最终方案已移除 `Update-OpenCode.bat`；升级/刷新使用仓库根 `install.bat -Force`（只初始化、保留 data、不启动）或直接运行 `tools\Update-Portable.ps1`。
 
-- 默认目标版本 2.6.7；pinned hash 表含 2.6.7；其它版本从 GitHub `SHA256SUMS` 获取。
-- 通过官方安装器 `--stage --dir %TEMP%\...\app` 解包（不依赖 7z/Node/asar 补丁）；从 `.app.prestage-*` 取文件并校验版本。
+- 默认目标版本 2.6.7；pinned 表含 2.6.7 桌面 ZIP 的 SHA256/大小；其它版本从 update feed（仅版本匹配时）或本地 `-Zip`。
+- 用 .NET `ZipFile` 直接解压官方桌面 ZIP（zip-slip 校验；**不运行安装器/解压出的 exe**）；校验文件齐全、`opencode-cli.version`、DLL FileVersion/ProductVersion 与 2.6.7 pinned 程序文件 SHA256。
 - 备份当前程序文件到 `backup\program-<oldver>-<stamp>`（排除 data/backup）；停止检查（运行中拒绝，不杀进程）；替换程序文件（映射 `opencode-desktop.exe`→`OpenCode-Desktop.exe`、`opencode-desktop.dll`→`OpenCode-Desktop.dll`，保留 `OpenCodeStart.exe`）；失败自动 robocopy 回滚；校验新版本后重建 `SHA256SUMS.txt`；输出 JSON。
 - 处理 2.5.1 旧 Electron 文件清理：若检测到旧版 `resources/app.asar`/Electron 大文件，可在升级时清理旧程序条目（或报错让用户用 maker 建新包）。至少 2.6.x→2.6.x 升级必须实际可用。
 
 ### 3.5 构建与自动制作器
 
-- `build.ps1`：编译 Go 启动器 → 调用 `maker\Make-Portable.ps1`（固定版本 2.6.7、本地安装包、`-NoLaunch`），并可传 `-PortableDir`、`-DataFrom`、`-Force`。无需 7z/Node。
+- `build.ps1`：编译 Go 启动器 → 调用 `maker\Make-Portable.ps1`（固定版本 2.6.7、本地桌面 ZIP `build\downloads\opencode-desktop-win-x64-v2.6.7.zip`、`-NoLaunch`），并可传 `-PortableDir`、`-DataFrom`、`-Force`、`-Zip`。无需 7z/Node。
 - `maker\Make-Portable.ps1`：
-  - 默认 `Version = 2.6.7`，pinned installer SHA256；支持 `-Installer`、`-OutputDir`、`-Launcher`、`-DataFrom`、`-NoLaunch`、`-Force`、`-Version`；
-  - 下载/校验官方安装包；
-  - 用 `Start-Process ... --stage --dir <temp>\app` 等待退出并校验退出码；定位 `<temp>\.app.prestage-*`；
-  - 校验 payload（`opencode-cli.version`==版本、`opencode-desktop.exe --version` 输出含 `opencode-rune 2.6.7`、dll 存在、文件齐全）；
+  - 默认 `Version = 2.6.7`，pinned 桌面 ZIP SHA256/大小（2.6.7：`c5194e...d5f8` / 209019258）；支持 `-Zip`、`-OutputDir`、`-Launcher`、`-DataFrom`、`-NoLaunch`、`-Force`、`-Version`；
+  - 下载/校验官方桌面 ZIP（`maker\downloads\opencode-desktop-win-x64-v<version>.zip`；无 `-Zip` 时优先复用同 hash 本地文件，否则从 pinned URL / update feed 下载）；
+  - 用 .NET `ZipFile` 直接解压到唯一临时目录（zip-slip 校验；不执行安装器/任何 exe）；
+  - 校验 payload（文件齐全、`opencode-cli.version`==版本、DLL FileVersion/ProductVersion==版本、2.6.7 程序文件 pinned SHA256；不执行 exe `--version`）；
   - 复制程序文件并映射改名；`i18n/` 等目录；无需 asar 补丁、无需 7z；可从 maker 移除 7z 依赖与 `patch-asar.js`（或不再引用）；
   - 复制 payload 支持文件（README、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`、tools、docs、Launcher）；
   - 创建新布局 data 骨架；
   - `DataFrom` 迁移：复制 `data\config`、`data\data`；若源有 `data\desktop`（2.5.1 Electron）复制到 `data\rune\config\ai.opencode.desktop`；若源是 2.6（有 `data\rune\config`/`data\rune\data\rune-opencode`）则合并复制应用配置和 `opencode.sqlite`（跳过 `cli` 暂存大文件）；目标已有 data 时先备份到 `backup\maker-<time>\data`；`Publish-Output` 刷新程序文件时用 /MIR 排除 data/backup，避免残留旧 Electron 文件；
-  - 生成 VERSIONS.md（含版本、commit、安装包 URL/SHA256/size、cli version、desktop exe/dll/cli/launcher 的 size+SHA256、说明）和 SHA256SUMS.txt（排除 data/backup）并自检；
+  - 生成 VERSIONS.md（含版本、commit、Source archive 名称/URL/SHA256/size、cli version、desktop exe/dll/cli/launcher 的 size+SHA256、说明；Notes 注明直接解压官方桌面 ZIP、不运行安装器/exe）和 SHA256SUMS.txt（排除 data/backup）并自检；
   - 默认不自动启动（根 `install.bat` 始终传 `-NoLaunch`；完成后提示双击 `Restart-OpenCode.bat` 启动）。
 - `maker\payload\` 同步最新：`OpenCodeStart.exe`（新编译）、README、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`、tools（Stop/Restart/Update-Portable.ps1 等）、docs；删除旧 `patch-asar.js`/7z 工具（如不再使用）。
 - 重建 `dist\OpenCodePortableMaker.zip`（包含 `Make-Portable.ps1`、`payload\…`（含 Restart/Stop bat 与 tools/Restart-Portable.ps1）；无 init.bat/Make-Portable.bat；无需 tools/7z），更新 `dist/README.md` 的大小/SHA256。
@@ -200,8 +200,8 @@ OpenCode-Portable/
 5. 486 会话迁移：DB 计数、`/api/session`、UI 会话列表/打开小会话、新建会话 prompt 返回预期、重启后仍在。
 6. 端口/service 隔离：便携端口 ∈ 28895–28995 ≠ 28894；多副本各自端口、不串连；停止脚本只停当前 root。
 7. 启动器逻辑：首次选端口；重启复用；陈旧注册隔离；残留环境变量清理；`-WhatIf`；中文/空格路径。
-8. Stop-OpenCode.bat 可行（停 Desktop + sidecar，断言 0 残留、原版仍在）；Update-Portable.ps1 用本地 2.6.7 安装包 `-Force` 升级成功且 data 不变、备份生成、回滚路径可验证。
-9. maker：脱离仓库的干净目录 + 空 PATH 仅系统目录（无 Node/Python/Go）用根 `install.bat -Installer <本地> -OutputDir <scratch>`（或 `Make-Portable.ps1 -NoLaunch`）生成新包（不自动启动）；再 `Restart-OpenCode.bat` 启动、`Stop-OpenCode.bat` 停止（Windows 自带 PowerShell/tar/robocopy 可用；不依赖 7z）。
+8. Stop-OpenCode.bat 可行（停 Desktop + sidecar，断言 0 残留、原版仍在）；Update-Portable.ps1 用本地 2.6.7 桌面 ZIP `-Zip ... -Force` 升级成功且 data 不变、备份生成、VERSIONS 使用 Source archive 字段、回滚路径可验证；旧 `-Installer` 被明确拒绝。
+9. maker：脱离仓库的干净目录 + 空 PATH 仅系统目录（无 Node/Python/Go）用根 `install.bat -Zip <本地 2.6.7 zip> -OutputDir <scratch>`（或 `Make-Portable.ps1 -NoLaunch`）生成新包（不自动启动）；再 `Restart-OpenCode.bat` 启动、`Stop-OpenCode.bat` 停止（Windows 自带 PowerShell/tar/robocopy 可用；不依赖 7z；制作/升级全程不执行安装器或解压出的 exe）。
 10. 最小 PATH、非管理员（当前用户即非管理员）。
 11. 整目录复制到新盘/新路径后可启动且数据在、端口重新分配。
 12. U 盘无实体设备则如实标未验证。
@@ -211,7 +211,7 @@ OpenCode-Portable/
 - 2.6 浏览器/Office 引擎首次空闲时自动下载（本机实测 ~800MB）；交付包可不含该缓存，首启需联网才可用浏览器；文档注明。
 - 启动器覆盖 USERPROFILE/HOME 到便携 `data\home`，与原 2.5.1 一致，保证不写真实用户目录；代价是应用内工具/终端看到的是便携 home（可在 README 说明）。
 - 2.6 的 `RUNE_DIRS_ROOT` 是官方测试/隔离钩子，未来大版本可能改变；当前固定 2.6.7 并记录兜底（改启动器 env/迁移方案）。
-- 安装器 `--stage` 会在宿主机短暂运行官方安装器、占用约 450MB 临时空间；不写注册表/快捷方式（已实测源码路径）。若被杀毒拦截需提示。
+- 官方桌面 ZIP（209MB）解压需约 450MB 临时空间；制作/升级用 .NET `ZipFile` 直接解压，不运行安装器/任何 exe，不写注册表/快捷方式（修复受限机器无法运行安装器的问题）。若策略拦截脚本/解压需提示。
 - 原版 2.4.2 正在运行并写自身 DB，原版保护测试用程序 hash、配置 hash、28894 版本、协议注册表和 DB 标识对比，不能把原 DB 自然写入算到便携版。
 - 2.5.1→2.6.7 迁移后 CLI 会升级数据库 schema（新增表/迁移行），旧 2.5.1 包保留备份；迁移测试只在副本执行，确认后再复制。
 - 仓库无 `gh`，完整便携包体积大不进 git；repo 只提交源码/脚本/文档/maker zip，完整包放本地 `OpenCode-Portable/`（和可选 `dist/OpenCode-Portable-2.6.7.zip`），GitHub 打 tag `v2.6.7`。用户已说不管 NAS。

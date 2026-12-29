@@ -8,18 +8,19 @@
       1. Build the Go portable launcher from PortableLauncher\
          (build\OpenCodeStart-2.6.7.exe).
       2. Delegate packaging to maker\Make-Portable.ps1 with -Version 2.6.7:
-         the official installer is staged with `--stage --dir` (no 7-Zip, no
-         Node.js/asar patch), official files are copied and renamed
-         (opencode-desktop.exe/dll -> OpenCode-Desktop.exe/dll), support files
-         and the data skeleton are added, optional -DataFrom data is migrated,
-         then VERSIONS.md and SHA256SUMS.txt are generated.
+         the official desktop ZIP (opencode-desktop-win-x64-v2.6.7.zip) is
+         extracted directly with .NET ZipFile (no installer/setup executable is
+         run; no 7-Zip, no Node.js/asar patch), official files are copied and
+         renamed (opencode-desktop.exe/dll -> OpenCode-Desktop.exe/dll), support
+         files and the data skeleton are added, optional -DataFrom data is
+         migrated, then VERSIONS.md and SHA256SUMS.txt are generated.
 
     PowerShell only. No 7-Zip, Node.js, Bun, Python or Go is needed at runtime;
     Go is only needed to build the launcher from source.
 
-    The default installer is build\downloads\opencode-desktop-win-x64-v2.6.7.exe
-    when present; otherwise the maker downloads and verifies it from
-    opencode.ai. An explicit -Installer overrides it.
+    The default desktop ZIP is build\downloads\opencode-desktop-win-x64-v2.6.7.zip
+    when present; otherwise the maker downloads and verifies the official ZIP
+    from opencode.ai. An explicit -Zip overrides it.
 
 .PARAMETER PortableDir
     Destination directory. Relative paths are resolved against the repository
@@ -35,9 +36,9 @@
     data and backup are preserved (existing data is backed up first when
     -DataFrom is also given).
 
-.PARAMETER Installer
-    Optional local official installer. Defaults to
-    build\downloads\opencode-desktop-win-x64-v2.6.7.exe when that file exists.
+.PARAMETER Zip
+    Optional local official desktop ZIP. Defaults to
+    build\downloads\opencode-desktop-win-x64-v2.6.7.zip when that file exists.
 
 .PARAMETER Launch
     Start OpenCodeStart.exe after a successful build (default: do not launch).
@@ -64,7 +65,7 @@ param(
     [string]$PortableDir,
     [string]$DataFrom,
     [switch]$Force,
-    [string]$Installer,
+    [string]$Zip,
     [switch]$Launch,
     [switch]$NoLaunch,
     [switch]$ForceExtract,
@@ -72,7 +73,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+}
+catch {
+}
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BuildDir = Join-Path $Root 'build'
@@ -80,7 +85,7 @@ $LauncherDir = Join-Path $Root 'PortableLauncher'
 $MakerScript = Join-Path $Root 'maker\Make-Portable.ps1'
 $Version = '2.6.7'
 $LauncherPath = Join-Path $BuildDir "OpenCodeStart-$Version.exe"
-$DefaultInstaller = Join-Path $BuildDir "downloads\opencode-desktop-win-x64-v$Version.exe"
+$DefaultZip = Join-Path $BuildDir "downloads\opencode-desktop-win-x64-v$Version.zip"
 
 function Write-Step([string]$Message) {
     Write-Host ''
@@ -88,7 +93,7 @@ function Write-Step([string]$Message) {
 }
 
 if ($ForceExtract) {
-    Write-Warning '-ForceExtract is obsolete (2.6 staging uses the official installer); ignored.'
+    Write-Warning '-ForceExtract is obsolete (2.6 extracts the official desktop ZIP directly); ignored.'
 }
 if ($SkipAsarCheck) {
     Write-Warning '-SkipAsarCheck is obsolete (2.6 has no app.asar); ignored.'
@@ -129,25 +134,25 @@ if ($DataFrom) {
     }
 }
 
-$ResolvedInstaller = $null
-if ($Installer) {
-    if ([System.IO.Path]::IsPathRooted($Installer)) {
-        $ResolvedInstaller = [System.IO.Path]::GetFullPath($Installer)
+$ResolvedZip = $null
+if ($Zip) {
+    if ([System.IO.Path]::IsPathRooted($Zip)) {
+        $ResolvedZip = [System.IO.Path]::GetFullPath($Zip)
     }
     else {
-        $fromCwd = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $Installer))
-        $fromRoot = [System.IO.Path]::GetFullPath((Join-Path $Root $Installer))
-        if (Test-Path -LiteralPath $fromCwd) { $ResolvedInstaller = $fromCwd }
-        elseif (Test-Path -LiteralPath $fromRoot) { $ResolvedInstaller = $fromRoot }
-        else { $ResolvedInstaller = $fromCwd }
+        $fromCwd = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $Zip))
+        $fromRoot = [System.IO.Path]::GetFullPath((Join-Path $Root $Zip))
+        if (Test-Path -LiteralPath $fromCwd) { $ResolvedZip = $fromCwd }
+        elseif (Test-Path -LiteralPath $fromRoot) { $ResolvedZip = $fromRoot }
+        else { $ResolvedZip = $fromCwd }
     }
-    if (-not (Test-Path -LiteralPath $ResolvedInstaller -PathType Leaf)) {
-        Write-Host "ERROR: installer not found: $ResolvedInstaller"
+    if (-not (Test-Path -LiteralPath $ResolvedZip -PathType Leaf)) {
+        Write-Host "ERROR: desktop ZIP not found: $ResolvedZip"
         exit 1
     }
 }
-elseif (Test-Path -LiteralPath $DefaultInstaller -PathType Leaf) {
-    $ResolvedInstaller = $DefaultInstaller
+elseif (Test-Path -LiteralPath $DefaultZip -PathType Leaf) {
+    $ResolvedZip = $DefaultZip
 }
 
 Write-Step "1/2 build portable launcher ($Version)"
@@ -178,8 +183,8 @@ $makerArgs = @(
     '-Launcher', $LauncherPath,
     '-NoLaunch'
 )
-if ($ResolvedInstaller) {
-    $makerArgs += @('-Installer', $ResolvedInstaller)
+if ($ResolvedZip) {
+    $makerArgs += @('-Zip', $ResolvedZip)
 }
 if ($ResolvedDataFrom) {
     $makerArgs += @('-DataFrom', $ResolvedDataFrom)

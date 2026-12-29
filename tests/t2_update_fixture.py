@@ -2,7 +2,7 @@
 """Create a tiny fake OpenCode Desktop 2.6 portable root for Update-Portable tests.
 
 Only writes below test-data/t2-update-portable.  Program binaries are markers;
-the real official installer is used by the upgrade test.
+the real official desktop ZIP is used by the upgrade test.
 """
 
 from __future__ import annotations

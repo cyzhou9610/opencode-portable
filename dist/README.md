@@ -1,7 +1,7 @@
 # dist — 发布资产 / 离线制作包
 
 **用户优先使用仓库根目录的 [`install.bat`](../README.md)**：双击即可自动下载官方 2.6.7
-安装包并生成 `OpenCode-Portable\`（**只初始化，不启动**）；初始化完成后双击根目录
+桌面 ZIP 并直接解压生成 `OpenCode-Portable\`（**只初始化，不启动；不运行安装器/任何 exe**）；初始化完成后双击根目录
 `Restart-OpenCode.bat` 启动（未运行直接启动；运行中先保存退出再启动），停止用根目录
 `Stop-OpenCode.bat`。本目录的 zip 是离线/手动制作入口或 Release 资产。
 
@@ -9,13 +9,15 @@
 
 - 离线/手动制作器：解压后运行
   `powershell -NoProfile -ExecutionPolicy Bypass -File Make-Portable.ps1`
-  （无参数会自动下载并校验官方 2.6.7 安装包；`-NoLaunch` 只生成不启动）。
-- 纯 PowerShell + 官方安装包（`--stage --dir` 解包），**无需 7-Zip、Node.js、Python 或 Go**；
+  （无参数会自动下载并校验官方 2.6.7 桌面 ZIP；`-NoLaunch` 只生成不启动）。
+- 纯 PowerShell + 官方桌面 ZIP（.NET 直接解压），**无需 7-Zip、Node.js、Python 或 Go**；
+  **不运行安装器/安装包 exe，也不执行解压出的任何 exe**（修复无安装权限机器上的初始化）；
   2.6 没有 Electron/`app.asar`，不需要补丁。
-- 无参数会自动下载并校验官方 2.6.7 安装包
-  （SHA256 `A1C01F9824289EAB1DBF34ABCF0BAF4C96D2BFCCA121EB4F81AE53109B0C120C`）；
-  也支持 `-Installer`、`-OutputDir`、`-Version`、`-DataFrom`、`-Force`、`-NoLaunch`。
-- 大小：2,293,850 bytes；SHA256：`AE881888F4584FDFEF5493E7A22C72DB09CA71F0464281B47DE4123129AA7098`
+- 无参数会自动下载并校验官方 2.6.7 桌面 ZIP
+  （`opencode-desktop-win-x64-v2.6.7.zip`，209,019,258 bytes，SHA256
+  `C5194E0850742C79403496AF2F9C116312911678E1F84B6EB7ACA7BB115AD5F8`）；
+  也支持 `-Zip`、`-OutputDir`、`-Version`、`-DataFrom`、`-Force`、`-NoLaunch`。
+- 大小：2,295,761 bytes；SHA256：`9453E94DAB8A0679A74E9F0703DCF85F94CCA1BCCBCFC058F4651EF5C42C523F`
 - 内容（zip 根目录，16 entries）：
   - `Make-Portable.ps1`
   - `payload\OpenCodeStart.exe`（2.6.7 便携启动器，Go windowsgui）

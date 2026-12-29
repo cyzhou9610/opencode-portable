@@ -6,7 +6,8 @@
 
 如果你已经有旧的 **2.5.1（或 2.6）便携目录**，不需要用 `migrate.py`：直接用
 `build.ps1` / `maker\Make-Portable.ps1` 的 `-DataFrom <旧便携根目录>`（或手动复制
-`data\config` + `data\data`）即可，见下文第 2 节。
+`data\config` + `data\data`）即可，见下文第 2 节。制作/升级使用官方桌面 ZIP 直接解压，
+不运行安装器/安装包 exe，也不执行解压出的任何 exe。
 
 ## 1. 安全保证
 

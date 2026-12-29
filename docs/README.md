@@ -31,7 +31,7 @@
 ## 构建与工具
 
 - [自动制作器 maker](../maker/Make-Portable.ps1)（由根 `install.bat` 自动解压 maker zip 后调用；无需 7z/Node/Go）
-- [从官方安装包重建 build.ps1](../build.ps1)
+- [从官方桌面 ZIP 重建 build.ps1](../build.ps1)（.NET 直接解压，不运行安装器/任何 exe）
 - [便携启动器源码 PortableLauncher](../PortableLauncher/README.md)
 - [版本与校验 VERSIONS](../VERSIONS.md)
 - [第三方声明](../THIRD_PARTY_NOTICES.md)
