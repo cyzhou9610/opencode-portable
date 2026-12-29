@@ -27,8 +27,7 @@
   - `payload\docs\*`（README、MIGRATION、BACKUP 等）
   - 入口 bat 为纯 ASCII（无 BOM、无 `chcp`）；中文提示由 `payload\tools\Entry-Message.ps1`
     （UTF-8 with BOM PowerShell）输出，默认 CP936 控制台显示正常。
-- 根 `install.bat`（只初始化，不启动）在 `_maker\Make-Portable.ps1` / `dist\OpenCodePortableMaker.zip`
-  缺失时会从 GitHub raw 下载并解压到 `_maker\`；启动/重启用根 `Restart-OpenCode.bat`
+- 根 `install.bat`（只初始化，不启动）每次都会确保 maker zip 存在（`dist\OpenCodePortableMaker.zip` 缺失时从 GitHub raw 下载）并强制解压刷新 `_maker\`（避免复用旧版残留脚本；旧版多余文件如旧的 `init.bat` 不再被调用）；启动/重启用根 `Restart-OpenCode.bat`
   （或 `OpenCode-Portable\OpenCodeStart.exe`），停止用根 `Stop-OpenCode.bat`。
 - 详细说明：[根 README](../README.md)、[便携包 README](../build/portable-README.md)、
   [文档索引](../docs/README.md)、[maker 源码](../maker/Make-Portable.ps1)。

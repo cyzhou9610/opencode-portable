@@ -173,7 +173,7 @@ OpenCode-Portable/
   - 默认不自动启动（根 `install.bat` 始终传 `-NoLaunch`；完成后提示双击 `Restart-OpenCode.bat` 启动）。
 - `maker\payload\` 同步最新：`OpenCodeStart.exe`（新编译）、README、`Restart-OpenCode.bat`、`Stop-OpenCode.bat`、tools（Stop/Restart/Update-Portable.ps1 等）、docs；删除旧 `patch-asar.js`/7z 工具（如不再使用）。
 - 重建 `dist\OpenCodePortableMaker.zip`（包含 `Make-Portable.ps1`、`payload\…`（含 Restart/Stop bat 与 tools/Restart-Portable.ps1）；无 init.bat/Make-Portable.bat；无需 tools/7z），更新 `dist/README.md` 的大小/SHA256。
-- 根 `install.bat` 只初始化（`_maker\Make-Portable.ps1` 缺失时从 GitHub raw 下载 maker zip 并解压到 `_maker`，始终以 `-NoLaunch` 调用 `Make-Portable.ps1`；已初始化且无参数只提示不重建、不启动）；启动/重启用 `Restart-OpenCode.bat`，停止用 `Stop-OpenCode.bat`；已移除 `maker\init.bat`/`Make-Portable.bat`/`Update-OpenCode.bat`。
+- 根 `install.bat` 只初始化（每次都会确保 maker zip 存在（缺失时从 GitHub raw 下载）并强制解压刷新 `_maker`，避免复用旧版残留的 `Make-Portable.ps1`；始终以 `-NoLaunch` 调用 `Make-Portable.ps1`；已初始化且无参数只提示不重建、不启动）；启动/重启用 `Restart-OpenCode.bat`，停止用 `Stop-OpenCode.bat`；已移除 `maker\init.bat`/`Make-Portable.bat`/`Update-OpenCode.bat`。
 - 入口 bat 编码（reviewer 修复）：7 份 bat（`install.bat`；根/payload/最终包 `Restart-OpenCode.bat`、`Stop-OpenCode.bat`）均为**纯 ASCII、无 BOM、无 `chcp`、CRLF**（任意代码页 cmd 都能正确解析，默认 CP936 控制台直接可用）；中文用户提示改由 `tools\Entry-Message.ps1`（UTF-8 with BOM PowerShell，使用 `Write-Host`）输出，bat 以绝对路径 PowerShell 回退调用，helper 缺失时退回 ASCII 英文提示。先前的 UTF-8 BOM bat 方案在 CP936 下第 1 行会变成 `'﻿@echo'` 且中文仍被错误解析，已废弃。
 
 ### 3.6 文档与版本记录

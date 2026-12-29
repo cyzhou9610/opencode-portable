@@ -104,7 +104,7 @@
   - 生成后**不**自动启动（`install.bat` 始终传 `-NoLaunch`）；再用 `Restart-OpenCode.bat` 启动、`Stop-OpenCode.bat` 停止验证；在默认 CP936 新控制台验证 helper 中文消息与无回显/无 `not recognized`。
   - **不执行任何安装器/下载或解压出的 exe**：无安装器进程/UI，无 `.prestage` 目录；无 `-Zip` 时清空 `_maker` 后只下载 `_maker\downloads\opencode-desktop-win-x64-v2.6.7.zip`（不得出现 `.exe`）。
 - `maker\payload` 与仓库 tools/docs/README/bats/launcher 同步一致（hash 对比）。
-- `dist\OpenCodePortableMaker.zip` 内容完整（16 entries）且与 `maker\` 一致（含 `payload\Restart-OpenCode.bat`、`payload\Stop-OpenCode.bat`、`payload\tools\Restart-Portable.ps1`、`payload\tools\Entry-Message.ps1`），大小/SHA256 记录在 `dist\README.md`；`install.bat` 逻辑（只初始化：缺 `_maker\Make-Portable.ps1` 时取 maker zip，始终 `-NoLaunch`；已初始化且无参数只提示不重建、不启动）无回归；未初始化时 `Restart-OpenCode.bat`/`Stop-OpenCode.bat` 中文提示 exit 1。
+- `dist\OpenCodePortableMaker.zip` 内容完整（16 entries）且与 `maker\` 一致（含 `payload\Restart-OpenCode.bat`、`payload\Stop-OpenCode.bat`、`payload\tools\Restart-Portable.ps1`、`payload\tools\Entry-Message.ps1`），大小/SHA256 记录在 `dist\README.md`；`install.bat` 逻辑（只初始化：每次确保 maker zip 存在并强制解压刷新 `_maker`，不复用旧残留，始终 `-NoLaunch`；已初始化且无参数只提示不重建、不启动）无回归；未初始化时 `Restart-OpenCode.bat`/`Stop-OpenCode.bat` 中文提示 exit 1。
 - maker 的 `-DataFrom` 从 2.5.1 便携目录迁移：data/config+data/data 复制、可选 desktop seed、备份与 -Force 更新不丢数据；从 2.6 复制（若有）也合理。
 - 不依赖 7z/Node/Python 的构建流程。
 

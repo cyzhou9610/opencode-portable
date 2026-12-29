@@ -25,15 +25,15 @@ exit /b 0
 set "CODE="
 set "MAKER=%ROOT%_maker"
 set "MAKERZIP=%ROOT%dist\OpenCodePortableMaker.zip"
-if not exist "%MAKER%\Make-Portable.ps1" (
-  if not exist "%ROOT%dist" mkdir "%ROOT%dist"
-  if not exist "%MAKERZIP%" (
-    "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cyzhou9610/opencode-portable/main/dist/OpenCodePortableMaker.zip' -OutFile '%MAKERZIP%'"
-    if errorlevel 1 goto :failed
-  )
-  "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath '%MAKERZIP%' -DestinationPath '%MAKER%' -Force"
+if not exist "%ROOT%dist" mkdir "%ROOT%dist"
+if not exist "%MAKERZIP%" (
+  "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cyzhou9610/opencode-portable/main/dist/OpenCodePortableMaker.zip' -OutFile '%MAKERZIP%'"
   if errorlevel 1 goto :failed
 )
+rem Always refresh _maker from the current maker zip so stale files from older
+rem versions (for example the old installer-executing Make-Portable.ps1) are never reused.
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath '%MAKERZIP%' -DestinationPath '%MAKER%' -Force"
+if errorlevel 1 goto :failed
 
 rem Initialize only: always pass -NoLaunch so the app is never started here.
 rem Drop a user-supplied -NoLaunch (duplicate switches are a PowerShell error)

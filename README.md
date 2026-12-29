@@ -74,9 +74,9 @@ python tools\migrate.py --portable-root OpenCode-Portable
   官方桌面 ZIP，**无需 7z/Node/asar**；ZIP 直接解压，不执行安装器/任何 exe）。支持
   `-PortableDir`、`-DataFrom`、`-Force`、`-Zip`、`-Launch`。
 - **自动制作器**（纯 PowerShell + 官方桌面 ZIP，无需 7-Zip/Node/Go/Python）：
-  [`maker\Make-Portable.ps1`](maker/Make-Portable.ps1)（根 `install.bat` 解压
-  [`dist\OpenCodePortableMaker.zip`](dist/README.md) 到 `_maker\` 并调用
-  `Make-Portable.ps1 -NoLaunch`；zip 缺失时会从 GitHub raw 下载）。
+  [`maker\Make-Portable.ps1`](maker/Make-Portable.ps1)（根 `install.bat` 每次都会确保
+  [`dist\OpenCodePortableMaker.zip`](dist/README.md) 存在（缺失时从 GitHub raw 下载）并强制刷新解压到 `_maker\`，再调用
+  `Make-Portable.ps1 -NoLaunch`）。
 - **启动器源码**：[`PortableLauncher\`](PortableLauncher/README.md)（Go，windowsgui）。
 - **版本与校验**：[`VERSIONS.md`](VERSIONS.md)。
 - **文档索引**：[`docs\README.md`](docs/README.md)；开发/验收记录在
