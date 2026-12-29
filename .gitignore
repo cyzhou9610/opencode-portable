@@ -1,8 +1,5 @@
 # Large / generated artifacts (rebuild with build.ps1)
-/build/downloads/
-/build/extract/
-/build/work/
-/build/tools/
+/build/
 /source/
 /test-data/
 /test-portable/
@@ -16,6 +13,7 @@
 *.7z
 *.zip
 !dist/OpenCodePortableMaker.zip
+!maker/payload/OpenCodeStart.exe
 
 # install.bat extraction directory
 /_maker/

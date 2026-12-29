@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Safely stop OpenCode processes that belong to one OpenCode-Portable root.
+    Safely stop OpenCode Desktop 2.6 processes that belong to one OpenCode-Portable root.
 
 .DESCRIPTION
     The official Desktop may keep running in the tray/background after its
@@ -9,14 +9,17 @@
     directory open.  This script:
 
     1. resolves the portable root from its own location (or -PortableRoot);
-    2. asks the portable service to stop gracefully with the same environment
-       the launcher uses (best effort, never blocks the rest);
-    3. stops only OpenCode-Desktop.exe / opencode-cli.exe whose executable
-       path is inside the current portable root.
+    2. stops the portable Desktop processes first so they cannot restart the
+       sidecar while it is being shut down;
+    3. asks the portable service to stop gracefully with the same 2.6
+       environment the launcher uses (RUNE_DIRS_ROOT, XDG_*, profile, temp;
+       best effort, 15s timeout);
+    4. performs a bounded cleanup of remaining Desktop/CLI processes.
 
-    It never kills processes by name globally and never touches the installed
-    original OpenCode.  -WhatIf lists the matching processes without stopping
-    anything.
+    Only OpenCode-Desktop.exe / opencode-desktop.exe and opencode-cli.exe whose
+    executable path is inside the current portable root are touched.  It never
+    kills processes by name globally and never touches the installed original
+    OpenCode.  -WhatIf lists the matching processes without stopping anything.
 
 .PARAMETER PortableRoot
     Portable root.  When omitted, the parent of the script's tools directory
@@ -40,6 +43,8 @@ $ProgressPreference = 'SilentlyContinue'
 
 $script:Started = Get-Date
 $script:ExitCode = 0
+$script:DesktopProcessNames = @('OpenCode-Desktop', 'opencode-desktop')
+$script:PortableProcessNames = @('OpenCode-Desktop', 'opencode-desktop', 'opencode-cli')
 
 function Write-Step {
     param([string]$Message)
@@ -91,7 +96,7 @@ function Get-PortableProcesses {
         if (-not $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
             continue
         }
-        if ($item.ProcessName -in @('OpenCode-Desktop', 'opencode-cli')) {
+        if ($item.ProcessName -in $script:PortableProcessNames) {
             $found += [pscustomobject]@{
                 Id = $item.Id
                 ProcessName = $item.ProcessName
@@ -105,26 +110,60 @@ function Get-PortableProcesses {
 function Invoke-PortableServiceStop {
     param([string]$Root)
 
-    $cli = Join-Path $Root 'resources\opencode-cli.exe'
+    # 2.6 keeps the bundled CLI at the portable root.  Fall back to the old
+    # 2.5.1 Electron location so the script also works on half-migrated copies.
+    $cli = Join-Path $Root 'opencode-cli.exe'
     if (-not (Test-Path -LiteralPath $cli)) {
-        Write-Warn "portable CLI not found; skipping service stop: $cli"
-        return [ordered]@{ attempted = $false; reason = 'opencode-cli.exe not found' }
+        $legacyCli = Join-Path $Root 'resources\opencode-cli.exe'
+        if (Test-Path -LiteralPath $legacyCli) {
+            $cli = $legacyCli
+        }
+        else {
+            Write-Warn "portable CLI not found; skipping service stop: $cli"
+            return [ordered]@{ attempted = $false; reason = 'opencode-cli.exe not found' }
+        }
     }
 
-    $homeRoot = Join-Path $Root 'data\home'
+    $dataRoot = Join-Path $Root 'data'
+    $homeRoot = Join-Path $dataRoot 'home'
     $overrides = [ordered]@{
-        OPENCODE_DESKTOP_TEST_ROOT = Join-Path $Root 'data'
-        OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION = '1'
+        RUNE_DIRS_ROOT = Join-Path $dataRoot 'rune'
+        XDG_DATA_HOME = Join-Path $dataRoot 'data'
+        XDG_CONFIG_HOME = Join-Path $dataRoot 'config'
+        XDG_CACHE_HOME = Join-Path $dataRoot 'cache'
+        XDG_STATE_HOME = Join-Path $dataRoot 'state'
+        OPENCODE_CONFIG_DIR = Join-Path $dataRoot 'config\opencode'
+        OPENCODE_DISABLE_AUTOUPDATE = '1'
         USERPROFILE = $homeRoot
         HOME = $homeRoot
         APPDATA = Join-Path $homeRoot 'AppData\Roaming'
         LOCALAPPDATA = Join-Path $homeRoot 'AppData\Local'
+        TEMP = Join-Path $dataRoot 'tmp'
+        TMP = Join-Path $dataRoot 'tmp'
+        TMPDIR = Join-Path $dataRoot 'tmp'
     }
 
-    $oldValues = @{}
-    foreach ($name in $overrides.Keys) {
-        $oldValues[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-        [Environment]::SetEnvironmentVariable($name, [string]$overrides[$name], 'Process')
+    $overrideMap = @{}
+    foreach ($entry in $overrides.GetEnumerator()) {
+        $overrideMap[$entry.Key.ToUpperInvariant()] = [string]$entry.Value
+    }
+
+    # Save and scrub inherited OPENCODE*/RUNE*/XDG_* variables (and the profile
+    # variables we replace) in this process only, so the stop request cannot be
+    # redirected by another OpenCode session.
+    $saved = @{}
+    $currentEnv = [Environment]::GetEnvironmentVariables('Process')
+    foreach ($key in @($currentEnv.Keys)) {
+        $name = [string]$key
+        $upper = $name.ToUpperInvariant()
+        $matchesOverride = $overrideMap.ContainsKey($upper)
+        $matchesPrefix = $upper.StartsWith('OPENCODE') -or $upper.StartsWith('RUNE') -or $upper.StartsWith('XDG_')
+        if ($matchesOverride -or $matchesPrefix) {
+            $saved[$upper] = [pscustomobject]@{
+                Name = $name
+                Value = [string]$currentEnv[$key]
+            }
+        }
     }
 
     $result = [ordered]@{
@@ -135,6 +174,14 @@ function Invoke-PortableServiceStop {
         error = $null
     }
     try {
+        $toRemove = @($saved.Keys) + @($overrideMap.Keys) | Select-Object -Unique
+        foreach ($upper in $toRemove) {
+            [Environment]::SetEnvironmentVariable([string]$upper, $null, 'Process')
+        }
+        foreach ($upper in $overrideMap.Keys) {
+            [Environment]::SetEnvironmentVariable([string]$upper, [string]$overrideMap[$upper], 'Process')
+        }
+
         Write-Step "requesting portable service stop (best effort, 15s timeout) ..."
         $process = Start-Process -FilePath $cli -ArgumentList @('service', 'stop') -PassThru -WindowStyle Hidden -ErrorAction Stop
         try {
@@ -142,6 +189,12 @@ function Invoke-PortableServiceStop {
         }
         catch {
             # Wait-Process timeout is non-terminating; keep the guard anyway.
+        }
+        try {
+            $process.Refresh()
+        }
+        catch {
+            # The process object may already be gone; HasExited still answers.
         }
         if (-not $process.HasExited) {
             $result.timed_out = $true
@@ -163,8 +216,11 @@ function Invoke-PortableServiceStop {
         Write-Warn "service stop failed (continuing): $($_.Exception.Message)"
     }
     finally {
-        foreach ($name in $overrides.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $oldValues[$name], 'Process')
+        foreach ($upper in $overrideMap.Keys) {
+            [Environment]::SetEnvironmentVariable([string]$upper, $null, 'Process')
+        }
+        foreach ($entry in $saved.Values) {
+            [Environment]::SetEnvironmentVariable($entry.Name, $entry.Value, 'Process')
         }
     }
     return $result
@@ -214,7 +270,7 @@ try {
     $whatIf = [bool]$WhatIfPreference
     $initialTargets = @(Get-PortableProcesses -Root $root)
     if ($initialTargets.Count -eq 0) {
-        Write-Step 'already-stopped: no OpenCode-Desktop.exe/opencode-cli.exe process under this root'
+        Write-Step 'already-stopped: no OpenCode-Desktop.exe/opencode-desktop.exe/opencode-cli.exe process under this root'
         [ordered]@{
             status = 'already-stopped'
             portable_root = $root
@@ -244,13 +300,13 @@ try {
 
     $stopped = @()
 
-    # Phase 1: stop Desktop first so it cannot start a new background service
-    # while we are shutting the existing one down.
+    # Phase 1: stop Desktop first.  A running 2.6 Desktop restarts its sidecar
+    # when the service stops, so the order matters.
     $desktopDeadline = (Get-Date).AddSeconds(5)
     while ($true) {
         $desktops = @(
             Get-PortableProcesses -Root $root |
-                Where-Object { $_.ProcessName -eq 'OpenCode-Desktop' }
+                Where-Object { $script:DesktopProcessNames -contains $_.ProcessName }
         )
         if ($desktops.Count -eq 0) {
             break

@@ -1,43 +1,35 @@
 # OpenCode Desktop Portable - Versions
 
-Build date: 2026-12-14 07:41:37 +08:00
+Build date: 2026-12-29 07:52:15 +08:00
 
 ## OpenCode Desktop
 
 | Item | Value |
 | --- | --- |
-| Version | 2.5.1 |
-| Source commit | `d98c6c183c72d0f9aa66108721b2a27c04936df2` |
-| Installer | `opencode-desktop-win-x64-v2.5.1.exe` |
-| Installer URL | https://opencode.ai/files/bin/2.5.1/opencode-desktop-win-x64.exe |
-| Installer SHA256 | `439BABEEB4C62CB9E468F96281835CEEA975D2D6F99C13F3337F72197B90CE45` |
-| Installer size | 277937808 bytes |
-| opencode-cli.version | 2.5.1 |
-| app.asar version | 2.5.1 |
-| Official app.asar SHA256 | `AFD79A2F8B28A2BA960F0A9BA06B93AE4D96E56AFD4B14D144A87E98A844AC56` |
-| Patched app.asar SHA256 | `1564644DD5EF1EEA49D1676FA8B04DBE53663234C7F69AF3638B216504EB18E8` |
+| Version | 2.6.7 |
+| Source commit | `e78283a2217c8c7501c5b45a4687ab1781f8e8c2` |
+| Installer | `opencode-desktop-win-x64-v2.6.7.exe` |
+| Installer URL | https://opencode.ai/files/bin/2.6.7/opencode-desktop-win-x64.exe |
+| Installer SHA256 | `A1C01F9824289EAB1DBF34ABCF0BAF4C96D2BFCCA121EB4F81AE53109B0C120C` |
+| Installer size | 166459784 bytes |
+| opencode-cli.version | 2.6.7 |
+| OpenCode-Desktop.exe SHA256 | `660FF1DA85E1B54B0520412613BDB7A7B9E60871D352DAE731DA25F560AD0283` |
+| OpenCode-Desktop.exe size | 343432 bytes |
+| OpenCode-Desktop.dll SHA256 | `416C744C9722356DEE1B3168D9825300A37ED3525D3ED06838493D57AF6A4C1D` |
+| OpenCode-Desktop.dll size | 167098248 bytes |
+| opencode-cli.exe SHA256 | `28499B3E75EACB560F2C0DDFA83426A74AA9341B5EE589416ADAF69CE6A229BB` |
+| opencode-cli.exe size | 273401224 bytes |
 | Portable launcher | OpenCodeStart.exe (Go, windowsgui) |
-| Launcher SHA256 | `4D2919AAD4ED1D63DA44734BE85A9D715E3CCA943D9B32E21B29E07720A4664E` |
-| Launcher size | 5138944 bytes |
-
-## Build tools
-
-| Item | Value |
-| --- | --- |
-| 7-Zip | 7-Zip 22.01 (x64) : Copyright (c) 1999-2022 Igor Pavlov : 2022-07-15 |
-| 7-Zip source | C:\Program Files\NVIDIA Corporation\NVIDIA App (copied to build\tools) |
-| Go | go version go1.20.6 windows/amd64 |
+| Launcher SHA256 | `E507C3BA7CB7E2D2A6602EC6F7196122BAA488A48F5142921CF876E39E912B88` |
+| Launcher size | 5145600 bytes |
 
 ## Notes
 
-- The official `resources\app-update.yml` is removed from the portable copy to disable auto-update.
-- `OPENCODE_DESKTOP_TEST_ROOT` is the official hook used for portable data redirection.
-- The launcher redirects USERPROFILE/HOME/APPDATA/LOCALAPPDATA into `data\home` and writes
-  a port-only `data\config\opencode\service.json` in the 28895-28995 range.
-- On first start, the launcher writes `data\desktop\opencode.settings` with
-  `firstLaunchOnboardingComplete: true` when that file is missing (skips onboarding).
-- `resources\app.asar` has one 14-byte equal-length patch in `out/main/desktop-*.js`:
-  `L.isPackaged||` is replaced by `false&&false||` so the packaged build honors
-  `OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION=1`. No offsets or file size change.
-
+- Official OpenCode Desktop 2.6.7 Windows x64 build: native Rust desktop app (OpenCode-Desktop.exe loads OpenCode-Desktop.dll) with the bundled opencode-cli.exe sidecar.
+- Official files are only renamed: opencode-desktop.exe -> OpenCode-Desktop.exe and opencode-desktop.dll -> OpenCode-Desktop.dll. No asar patch, no Electron files.
+- Data is redirected into this directory with RUNE_DIRS_ROOT, XDG_* / OPENCODE_CONFIG_DIR, portable USERPROFILE/HOME/APPDATA/LOCALAPPDATA and TEMP/TMP/TMPDIR.
+- The launcher selects a service port in 28895-28995 (never the installed app default 28894) and writes data\config\opencode\service.json.
+- Automatic updates are disabled (RUNE_DIRS_ROOT disables the updater; OPENCODE_DISABLE_AUTOUPDATE=1 is also set).
+- On first start the app copies the bundled CLI to data\rune\data\rune-opencode\cli\<version>-x64-<fingerprint>\ and downloads the browser engine on demand into data\rune\state\co.anomaly.opencode\browser-engine.
+- Stop with Stop-OpenCode.bat / tools\Stop-Portable.ps1; update with Update-OpenCode.bat / tools\Update-Portable.ps1.
 

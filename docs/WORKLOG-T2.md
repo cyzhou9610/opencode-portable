@@ -1,5 +1,9 @@
 # T2 WORKLOG — 数据迁移 / 备份 / 便携升级工具
 
+> 历史文档：记录 2026-12-13 的 OpenCode Desktop **2.5.1** 迁移/备份/升级工作。
+> 2.6.7 已改为 Rust 原生应用 + `RUNE_DIRS_ROOT`/XDG 布局，无需 Electron/asar/7z；
+> 当前行为以 `docs/MIGRATION.md`、`docs/BACKUP.md` 为准。
+
 日期：2026-12-13  
 范围：`tools\migrate.py`、`tools\backup_original.py`、`tools\backup_portable.py`、
 `tools\Update-Portable.ps1`、`docs\MIGRATION.md`、`docs\BACKUP.md`、`test-data\*`。  

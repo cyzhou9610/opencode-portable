@@ -1,7 +1,12 @@
 # 数据迁移（Migrate）
 
-`tools/migrate.py` 把本机原版 OpenCode 的数据库、登录凭据和配置复制到
-`OpenCode-Portable` 目录。原版数据全程只读，迁移结果是独立副本，原版仍可继续使用。
+`tools/migrate.py` 把本机原版 OpenCode（如已安装的 2.4.2）的数据库、登录凭据和配置
+只读复制到 **OpenCode Desktop 2.6.7 便携版**目录。原版数据全程只读，迁移结果是独立
+副本，原版仍可继续使用。
+
+如果你已经有旧的 **2.5.1（或 2.6）便携目录**，不需要用 `migrate.py`：直接用
+`build.ps1` / `maker\Make-Portable.ps1` 的 `-DataFrom <旧便携根目录>`（或手动复制
+`data\config` + `data\data`）即可，见下文第 2 节。
 
 ## 1. 安全保证
 
@@ -21,12 +26,15 @@
 > 这属于原版进程的正常写入，不是迁移工具写入。JSON 摘要会分别记录 db/wal/shm 的
 > 前后状态；`source_unchanged=false` 时先看具体哪个文件变化。
 
-## 2. 路径映射
+## 2. 路径映射（2.6.7 便携布局）
+
+2.6.7 的便携目录沿用 XDG 布局，CLI 引擎数据仍在 `data\data` / `data\config`；2.6 新增
+桌面应用自己的 `data\rune`（`RUNE_DIRS_ROOT`）和 `data\state\opencode\service.json`。
 
 默认 `--source-home` 为当前用户 HOME（`USERPROFILE` / `HOME`），可用
 `OPENCODE_MIGRATE_SOURCE_HOME` 覆盖。
 
-| 原版路径 | 便携路径 | 说明 |
+| 原版路径 | 2.6.7 便携路径 | 说明 |
 | --- | --- | --- |
 | `%USERPROFILE%\.local\share\opencode\opencode.db` | `<root>\data\data\opencode\opencode.db` | SQLite Backup API 一致性副本，包含 WAL 中已提交内容 |
 | `%USERPROFILE%\.local\share\opencode\auth.json` | `<root>\data\data\opencode\auth.json` | 文件不存在时**正常跳过**（不报错）；凭据可能已存在 DB 的 `credential` 表 |
@@ -38,18 +46,53 @@
 
 不迁移的内容：
 
-- `%APPDATA%\ai.opencode.desktop`（Electron userData）：便携版使用
-  `<root>\data\desktop`，会生成新的窗口状态/缓存；历史会话不受影响。
-- `%USERPROFILE%\.local\state\opencode`（原版 service 注册，含原版端口/PID/密码）：
-  不复制，避免便携版误连原版服务。便携版会在自己的 `data\state` 下注册。
+- `%APPDATA%\ai.opencode.desktop`（原版 2.5.1 Electron userData）：2.6.7 使用
+  `RUNE_DIRS_ROOT` 下的 `<root>\data\rune`。UI 状态数据库为
+  `<root>\data\rune\data\rune-opencode\opencode.sqlite`；若从 2.5.1 便携版升级，可把旧
+  `data\desktop` 放到 `<root>\data\rune\config\ai.opencode.desktop` 作为 2.6 首次启动的
+  只读导入种子（`-DataFrom` 会自动处理）。历史会话不受影响。
+- 原版 `~/.local/state/opencode`（原版 service 注册，含原版端口/PID/密码）：不复制。
+  2.6.7 的服务注册在 `<root>\data\state\opencode\service.json`，端口配置在
+  `<root>\data\config\opencode\service.json`，启动器首次启动时生成自己的端口/注册。
 - `config\opencode\service.json`、`config\opencode\service-*.json`（任意层级）：
   **显式排除**。原版 `service.json` 含原版 service 密码和 `remote.route`
   （OpenTunnel 路由）；复制到便携配置会让便携服务复用原版凭据，造成冲突或泄漏。
-  便携版启动器会在首次启动时用空闲端口重新生成自己的 `service.json`。
+  2.6 的启动器会在首次启动时写入只含 `{"port":N}` 的
+  `<root>\data\config\opencode\service.json`。
 - 原版程序目录和安装器。
 
-`<root>` 是便携根目录，默认是 `tools\migrate.py` 的上两级，即
-`...\OpenCode-Portable`。在项目根目录开发测试时请显式传 `--portable-root`。
+`<root>` 是 2.6.7 便携根目录，默认是 `tools\migrate.py` 的上两级（脚本位于
+`<root>\tools\` 时即 `<root>`）。在项目根目录开发/测试时脚本在仓库 `tools\` 下，
+上两级是仓库根而不是 `OpenCode-Portable`，请显式传
+`--portable-root OpenCode-Portable`（或运行
+`OpenCode-Portable\tools\migrate.py`，其默认 root 就是便携根）。
+
+### 2.1 从 2.5.1 便携版迁移到 2.6.7
+
+2.5.1 和 2.6.7 的 CLI 数据布局一致（`data\data\opencode`、`data\config\opencode`），
+推荐直接使用 maker：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1 `
+  -PortableDir OpenCode-Portable -DataFrom D:\旧路径\OpenCode-Portable
+```
+
+`-DataFrom` 复制源 `data\config`、`data\data`；源若只有 `data\desktop`（Electron
+userData）而没有 `data\rune`，复制到新 `data\rune\config\ai.opencode.desktop` 作为种子；
+源若是 2.6（有 `data\rune\config` / `data\rune\data\rune-opencode`），复制
+`data\rune\config` 和 `data\rune\data\rune-opencode`（排除 `cli` 暂存目录）。
+目标已存在时用 `-Force`，脚本会先把现有 `data` 备份到 `backup\maker-<时间戳>\data`。
+
+也可以手动复制：关闭旧便携版后，把旧 `data\config` 和 `data\data` 复制到新 2.6.7
+便携目录的 `data\config`、`data\data`（可选把旧 `data\desktop` 复制为
+`data\rune\config\ai.opencode.desktop`），不要复制旧程序文件。
+
+本交付的 `OpenCode-Portable` 数据库已经由 2.6.7 CLI 迁移到 80 个 migration（2.5.1 的
+75 行 → 2.6.7 的 80 行，新增 `session_asset`/`workspace`/`worktree`/`blob_ref_v2`
+等表），`session_v2` / `session_message` / `session_part` 计数（486 / 68,320 /
+134,308）保持不变。若用 maker 从 2.5.1 `-DataFrom` 源重新制作，源库初始为 75 行，
+首次用 2.6.7 启动时 CLI 会自动应用 75→80 的 migration，历史计数同样保持不变。
+迁移前的旧 2.5.1 目录建议保留备份，确认新包可启动、历史会话可读后再清理。
 
 ## 3. 数据库一致性
 
@@ -65,21 +108,28 @@
 
 表名自动探测，兼容两类 schema：
 
-- 2.4.x 实际 schema：`session_v2` / `session_message` / `session_part`
+- 2.4.x / 2.5.x / 2.6.x 实际 schema：`session_v2` / `session_message` / `session_part`
 - 旧 schema：`sessions` / `messages` / `parts`（也兼容单数 `session` / `message` / `part`）
 
 如果两类都匹配不到，工具会打印实际表名并失败，不会猜测计数。
 
 ## 4. 命令示例
 
-先在 `OpenCode-Portable` 已存在的情况下做计划（不写任何文件）：
+先确认目标便携版已生成（`OpenCode-Portable\OpenCodeStart.exe` 存在）。在项目根目录
+做计划（不写任何文件）：
 
 ```powershell
-python tools\migrate.py --dry-run
+python tools\migrate.py --portable-root OpenCode-Portable --dry-run
 ```
 
 正式迁移（默认只迁 DB + auth + config；config 中的 `service*.json` 会被排除，并在
 `backup\original-<UTC>` 先备份原数据）：
+
+```powershell
+python tools\migrate.py --portable-root OpenCode-Portable
+```
+
+在便携包内运行（`<root>\tools\migrate.py`，默认 root 即便携根）：
 
 ```powershell
 python tools\migrate.py
@@ -96,37 +146,37 @@ python tools\migrate.py `
 迁移历史附件所需的小目录（snapshot/tool-output/shell/repos，本机约 113 MB）：
 
 ```powershell
-python tools\migrate.py --with-attachments
+python tools\migrate.py --portable-root OpenCode-Portable --with-attachments
 ```
 
 连同 worktree 一起迁移（本机约 19.5 GB，谨慎；会同时写入便携目标与原数据备份）：
 
 ```powershell
-python tools\migrate.py --with-attachments --with-worktree
+python tools\migrate.py --portable-root OpenCode-Portable --with-attachments --with-worktree
 ```
 
 兼容旧用法：`--with-repos` 复制全部五个目录（等价于上一条）：
 
 ```powershell
-python tools\migrate.py --with-repos
+python tools\migrate.py --portable-root OpenCode-Portable --with-repos
 ```
 
-连同缓存（~/.cache/opencode）一起迁移：
+连同缓存（`~/.cache/opencode`）一起迁移：
 
 ```powershell
-python tools\migrate.py --with-cache --with-attachments
+python tools\migrate.py --portable-root OpenCode-Portable --with-cache --with-attachments
 ```
 
 目标已有数据时覆盖（先备份现有便携数据到 `backup\portable-pre-migrate-<UTC>`）：
 
 ```powershell
-python tools\migrate.py --force
+python tools\migrate.py --portable-root OpenCode-Portable --force
 ```
 
 不推荐：跳过原数据备份（仍然不会写源）：
 
 ```powershell
-python tools\migrate.py --skip-backup
+python tools\migrate.py --portable-root OpenCode-Portable --skip-backup
 ```
 
 退出码：`0` 成功或 dry-run；`1` 失败。进度日志写 stderr，stdout 只输出 JSON 摘要。
@@ -146,25 +196,35 @@ JSON 摘要关键字段：
 - `source_unchanged`：db/wal/shm 的 size/mtime 以及 auth/config 哈希是否未变
 - `duration_seconds`
 
-手动复核：
+手动复核（2.6.7 路径）：
 
 ```powershell
-python -c "import sqlite3; c=sqlite3.connect('file:D:/code/opencode-portable/OpenCode-Portable/data/data/opencode/opencode.db?mode=ro',uri=True); print(c.execute('PRAGMA integrity_check').fetchone()[0]); print(c.execute('SELECT COUNT(*) FROM session_v2').fetchone()[0], c.execute('SELECT COUNT(*) FROM session_message').fetchone()[0])"
+python -c "import sqlite3; c=sqlite3.connect('file:D:/code/opencode-portable/OpenCode-Portable/data/data/opencode/opencode.db?mode=ro',uri=True); print(c.execute('PRAGMA integrity_check').fetchone()[0]); print(c.execute('SELECT COUNT(*) FROM session_v2').fetchone()[0], c.execute('SELECT COUNT(*) FROM session_message').fetchone()[0], c.execute('SELECT COUNT(*) FROM session_part').fetchone()[0]); print('migrations', c.execute('SELECT COUNT(*) FROM migration').fetchone()[0])"
 
 Get-FileHash <root>\data\data\opencode\opencode.db -Algorithm SHA256
 Get-Content <root>\backup\original-*\manifest.json -Raw
-# 便携 config 不应出现 service 文件：
+# 便携 config 不应出现迁移来的旧 service 文件（干净交付包在首次启动前没有 service.json；
+# 首次启动后启动器会写入只含 port 的 data\config\opencode\service.json）：
 Get-ChildItem <root>\data\config\opencode -Recurse -Filter 'service*.json'
+# 2.6.7 服务注册：
+Get-Content <root>\data\state\opencode\service.json -Raw
 ```
 
 在便携版里打开一个迁移前的历史会话，再新建一个会话，重启便携版确认二者仍在。
 
 ## 6. 限制与已知问题
 
-- **版本兼容性需要实测**：本机原版是 2.4.2，目标便携版是 2.5.1。迁移只是复制
-  SQLite 数据；源库已应用 64 个 migration，2.5.1 首次启动时还会执行自己的数据库
-  迁移。是否能在 2.5.1 中正常打开全部历史会话，必须在便携副本上实测（见
-  T3/TEST_PLAN），不要在原版上试。
+- **版本兼容性**：本机原版是 2.4.2，交付便携包是 2.6.7。`migrate.py` 只是复制
+  SQLite 数据到 2.6.7 布局；若是 2.5.1 源库（75 个 migration），2.6.7 首次启动会
+  自动应用 75→80 的 migration。实际交付的 `OpenCode-Portable` 是从 2.5.1 便携版
+  （486 会话）经 `-DataFrom` 迁移，并由 2.6.7 启动验证，当前 DB 已是 80 个
+  migration；若要把 2.4.2 原版直接迁入 2.6.7，建议先在副本验证后再替换正式目录。
+- **2.5.1 → 2.6.7 桌面状态**：2.6 桌面应用状态在 `data\rune\data\rune-opencode`
+  （`opencode.sqlite` 等），首次启动会把 bundled CLI 复制到
+  `data\rune\data\rune-opencode\cli\<version>-x64-<fingerprint>\`（约 273 MB），并
+  按需下载浏览器引擎到 `data\rune\state\co.anomaly.opencode\browser-engine`（约
+  800 MB）。这些缓存不属于迁移数据；可用 `-DataFrom` 复制 2.6→2.6 的
+  `data\rune\config` 与应用数据（排除 `cli`）。
 - **默认不搬 19.5 GB 级数据**：本机 `worktree` 约 **19.5 GB**；默认只迁移
   DB/auth/config。`--with-attachments` 复制 snapshot/tool-output/shell/repos
   （约 113 MB），**不会**复制 worktree；`--with-worktree` 显式复制 worktree
@@ -178,9 +238,11 @@ Get-ChildItem <root>\data\config\opencode -Recurse -Filter 'service*.json'
   （`account` 表为空）。migrate 将缺失的 auth.json 视为正常并跳过（不报错）；
   若便携版仍要求登录，在便携版登录一次即可，不会影响原版。
 - **service.json 已排除**：`config\opencode\service.json`、`service-*.json`（任意层级）
-  不会被复制到便携 config；便携启动器会用空闲端口重新生成自己的服务注册。迁移时的
+  不会被复制到便携 config；2.6.7 启动器会用空闲端口重新生成自己的
+  `data\config\opencode\service.json` 和 `data\state\opencode\service.json`。迁移时的
   原数据自动备份也排除这些文件（`manifest.json` 的 `config_excluded` 记录清单）。
-  若旧版本已经复制过，删除 `<root>\data\config\opencode\service.json` 后重启便携版。
+  若旧版本已经复制过，删除 `<root>\data\config\opencode\service.json` 与
+  `<root>\data\state\opencode\service.json` 后重启便携版。
   需要完整保留原版 service 凭据时，使用 `tools\backup_original.py`（它会完整备份
   config；备份含敏感信息，请妥善保管）。
 - **目标正在运行**：`--force` 替换数据库前需要关闭便携版，否则 Windows 文件锁会

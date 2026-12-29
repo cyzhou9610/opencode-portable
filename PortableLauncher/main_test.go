@@ -72,8 +72,25 @@ func newInfoServer(t *testing.T, version string, pid int, password string) (*htt
 	return server, port
 }
 
+func envToMap(t *testing.T, env []string) map[string]string {
+	t.Helper()
+	values := make(map[string]string, len(env))
+	for _, entry := range env {
+		idx := strings.IndexByte(entry, '=')
+		if idx <= 0 {
+			continue
+		}
+		key := strings.ToUpper(entry[:idx])
+		if _, exists := values[key]; exists {
+			t.Fatalf("duplicate environment entry for %q", key)
+		}
+		values[key] = entry[idx+1:]
+	}
+	return values
+}
+
 func TestReadServiceRegistrationFromURL(t *testing.T) {
-	path := writeTempService(t, `{"id":"x","version":"2.5.1","url":"http://127.0.0.1:28897","pid":42,"password":"secret"}`)
+	path := writeTempService(t, `{"id":"x","version":"2.6.7","url":"http://127.0.0.1:28897","pid":42,"password":"secret"}`)
 	registration, ok := readServiceRegistration(path)
 	if !ok {
 		t.Fatal("registration not parsed")
@@ -108,15 +125,15 @@ func TestReadServicePortRejectsInvalid(t *testing.T) {
 }
 
 func TestVerifyServiceAPI(t *testing.T) {
-	_, port := newInfoServer(t, "2.5.1", 123, "secret")
-	if !verifyServiceAPI(port, "secret", "2.5.1", 123) {
+	_, port := newInfoServer(t, "2.6.7", 123, "secret")
+	if !verifyServiceAPI(port, "secret", "2.6.7", 123) {
 		t.Fatal("valid service was rejected")
 	}
 	for name, check := range map[string]bool{
-		"wrong-password": verifyServiceAPI(port, "wrong", "2.5.1", 123),
-		"wrong-version":  verifyServiceAPI(port, "secret", "2.4.6", 123),
-		"wrong-pid":      verifyServiceAPI(port, "secret", "2.5.1", 124),
-		"empty-password": verifyServiceAPI(port, "", "2.5.1", 123),
+		"wrong-password": verifyServiceAPI(port, "wrong", "2.6.7", 123),
+		"wrong-version":  verifyServiceAPI(port, "secret", "2.5.1", 123),
+		"wrong-pid":      verifyServiceAPI(port, "secret", "2.6.7", 124),
+		"empty-password": verifyServiceAPI(port, "", "2.6.7", 123),
 		"empty-version":  verifyServiceAPI(port, "secret", "", 123),
 	} {
 		if check {
@@ -142,56 +159,93 @@ func TestProcessImagePathAndRootCheck(t *testing.T) {
 	}
 }
 
-func TestEnsureOnboardingSettingsCreatesOnce(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "desktop"), 0o755); err != nil {
-		t.Fatalf("mkdir desktop: %v", err)
+func TestExpectedVersionReadsRootVersionFile(t *testing.T) {
+	root := t.TempDir()
+	if got := expectedVersion(root); got != "" {
+		t.Fatalf("expected empty version without file, got %q", got)
 	}
-	if err := ensureOnboardingSettings(dir, ""); err != nil {
-		t.Fatalf("ensure settings: %v", err)
+	if err := os.WriteFile(filepath.Join(root, "opencode-cli.version"), []byte("2.6.7\r\n"), 0o644); err != nil {
+		t.Fatalf("write version: %v", err)
 	}
-	path := filepath.Join(dir, "desktop", "opencode.settings")
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read settings: %v", err)
+	if got := expectedVersion(root); got != "2.6.7" {
+		t.Fatalf("expectedVersion=%q, want 2.6.7", got)
 	}
-	var values map[string]interface{}
-	if err := json.Unmarshal(content, &values); err != nil {
-		t.Fatalf("parse settings: %v", err)
+	// The legacy 2.5.1 Electron layout kept the file under resources\; it must
+	// be ignored now.
+	resources := filepath.Join(root, "resources")
+	if err := os.MkdirAll(resources, 0o755); err != nil {
+		t.Fatalf("mkdir resources: %v", err)
 	}
-	if values["firstLaunchOnboardingComplete"] != true {
-		t.Fatalf("firstLaunchOnboardingComplete=%v, want true", values["firstLaunchOnboardingComplete"])
+	if err := os.WriteFile(filepath.Join(resources, "opencode-cli.version"), []byte("2.5.1"), 0o644); err != nil {
+		t.Fatalf("write legacy version: %v", err)
 	}
+	if got := expectedVersion(root); got != "2.6.7" {
+		t.Fatalf("legacy resources version leaked: %q", got)
+	}
+}
 
-	existing := []byte(`{"firstLaunchOnboardingComplete":false,"keep":true}`)
-	if err := os.WriteFile(path, existing, 0o644); err != nil {
-		t.Fatalf("write existing: %v", err)
+func TestServicePathsUse26Layout(t *testing.T) {
+	dataRoot := filepath.Join("root", "data")
+	if got, want := serviceRegistrationPath(dataRoot), filepath.Join(dataRoot, "state", "opencode", "service.json"); got != want {
+		t.Fatalf("serviceRegistrationPath=%q, want %q", got, want)
 	}
-	if err := ensureOnboardingSettings(dir, ""); err != nil {
-		t.Fatalf("ensure settings again: %v", err)
+	if got, want := serviceConfigPath(dataRoot), filepath.Join(dataRoot, "config", "opencode", "service.json"); got != want {
+		t.Fatalf("serviceConfigPath=%q, want %q", got, want)
 	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read after: %v", err)
+}
+
+func TestChildEnvironmentScrubsInheritedOpenCodeVars(t *testing.T) {
+	t.Setenv("OPENCODE_SERVER_URL", "http://127.0.0.1:4096")
+	t.Setenv("opencode_config_dir", `C:\bogus\config`)
+	t.Setenv("OpenCode_Disable_Autoupdate", "0")
+	t.Setenv("RUNE_DIRS_ROOT", `C:\bogus\rune`)
+	t.Setenv("rune_extra", "bogus")
+	t.Setenv("XDG_DATA_HOME", `C:\bogus\data`)
+	t.Setenv("XDG_CONFIG_HOME", `C:\bogus\xdg-config`)
+	t.Setenv("USERPROFILE", `C:\Users\someone-real`)
+	t.Setenv("TEMP", `C:\Users\someone-real\Temp`)
+	t.Setenv("KEEP_THIS_VARIABLE", "yes")
+
+	overrides := map[string]string{
+		"OPENCODE_CONFIG_DIR":         `D:\portable\data\config\opencode`,
+		"OPENCODE_DISABLE_AUTOUPDATE": "1",
+		"RUNE_DIRS_ROOT":              `D:\portable\data\rune`,
+		"XDG_DATA_HOME":               `D:\portable\data\data`,
+		"USERPROFILE":                 `D:\portable\data\home`,
+		"TEMP":                        `D:\portable\data\tmp`,
+		"TMP":                         `D:\portable\data\tmp`,
+		"TMPDIR":                      `D:\portable\data\tmp`,
 	}
-	if string(after) != string(existing) {
-		t.Fatalf("existing settings were overwritten: %s", after)
+	env := childEnvironment(overrides)
+	values := envToMap(t, env)
+
+	for _, name := range []string{"OPENCODE_SERVER_URL", "RUNE_EXTRA", "XDG_CONFIG_HOME"} {
+		if value, ok := values[name]; ok {
+			t.Fatalf("%s leaked into child environment: %q", name, value)
+		}
+	}
+	for name, want := range overrides {
+		if got := values[strings.ToUpper(name)]; got != want {
+			t.Fatalf("%s=%q, want override %q", name, got, want)
+		}
+	}
+	if got := values["KEEP_THIS_VARIABLE"]; got != "yes" {
+		t.Fatalf("unrelated environment variable lost: %q", got)
 	}
 }
 
 func TestPrepareServicePortWritesOnlyPort(t *testing.T) {
 	root := testRoot(t)
 	dataRoot := t.TempDir()
-	homeRoot := filepath.Join(dataRoot, "home")
-	configRoot := filepath.Join(dataRoot, "config", "opencode")
-	port, err := prepareServicePort(root, dataRoot, homeRoot, configRoot, "2.5.1", "")
+	port, err := prepareServicePort(root, dataRoot, "2.6.7", "")
 	if err != nil {
 		t.Fatalf("prepare service port: %v", err)
 	}
 	if port < servicePortFrom || port > servicePortTo {
 		t.Fatalf("port %d outside %d-%d", port, servicePortFrom, servicePortTo)
 	}
-	content, err := os.ReadFile(filepath.Join(configRoot, "service.json"))
+	configPath := serviceConfigPath(dataRoot)
+	content, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read config: %v", err)
 	}
@@ -204,39 +258,18 @@ func TestPrepareServicePortWritesOnlyPort(t *testing.T) {
 	}
 }
 
-func TestPrepareServicePortStaleLockfileProceeds(t *testing.T) {
-	root := testRoot(t)
-	dataRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dataRoot, "desktop"), 0o755); err != nil {
-		t.Fatalf("mkdir desktop: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dataRoot, "desktop", "lockfile"), nil, 0o644); err != nil {
-		t.Fatalf("write lockfile: %v", err)
-	}
-	homeRoot := filepath.Join(dataRoot, "home")
-	configRoot := filepath.Join(dataRoot, "config", "opencode")
-	port, err := prepareServicePort(root, dataRoot, homeRoot, configRoot, "2.5.1", "")
-	if err != nil {
-		t.Fatalf("prepare service port: %v", err)
-	}
-	if port < servicePortFrom || port > servicePortTo {
-		t.Fatalf("stale lockfile blocked port selection: port=%d", port)
-	}
-	if _, err := os.Stat(filepath.Join(configRoot, "service.json")); err != nil {
-		t.Fatalf("config service.json not written: %v", err)
-	}
-}
-
-func spawnFakeDesktop(t *testing.T, root string) {
+func spawnFakeProcess(t *testing.T, dest string) {
 	t.Helper()
 	source := filepath.Join(os.Getenv("SystemRoot"), "System32", "ping.exe")
 	if _, err := os.Stat(source); err != nil {
 		t.Skip("ping.exe not available")
 	}
-	dest := filepath.Join(root, "OpenCode-Desktop.exe")
 	content, err := os.ReadFile(source)
 	if err != nil {
 		t.Skipf("read ping.exe: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		t.Skipf("mkdir for fake process: %v", err)
 	}
 	if err := os.WriteFile(dest, content, 0o755); err != nil {
 		t.Skipf("copy ping.exe: %v", err)
@@ -244,70 +277,97 @@ func spawnFakeDesktop(t *testing.T, root string) {
 	command := exec.Command(dest, "-n", "30", "127.0.0.1")
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := command.Start(); err != nil {
-		t.Skipf("start fake desktop: %v", err)
+		t.Skipf("start fake process: %v", err)
 	}
 	t.Cleanup(func() {
 		_ = command.Process.Kill()
 		_, _ = command.Process.Wait()
 	})
+}
+
+func waitForLiveInstance(t *testing.T, root string) {
+	t.Helper()
 	for i := 0; i < 50; i++ {
 		if hasLivePortableInstance(root, "") {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("fake desktop process was not detected")
+	t.Fatalf("fake process under %q was not detected", root)
 }
 
-func TestPrepareServicePortLiveLockfileSkips(t *testing.T) {
+func TestHasLivePortableInstanceDetectsDesktopAndCliUnderRoot(t *testing.T) {
+	desktopRoot := t.TempDir()
+	spawnFakeProcess(t, filepath.Join(desktopRoot, "OpenCode-Desktop.exe"))
+	waitForLiveInstance(t, desktopRoot)
+
+	cliRoot := t.TempDir()
+	spawnFakeProcess(t, filepath.Join(cliRoot, "data", "rune", "data", "rune-opencode", "cli", "2.6.7-x64-test", "opencode-cli.exe"))
+	waitForLiveInstance(t, cliRoot)
+	if hasLivePortableInstance(t.TempDir(), "") {
+		t.Fatal("processes under another root must not match")
+	}
+}
+
+func TestPrepareServicePortLiveInstanceSkips(t *testing.T) {
 	root := t.TempDir()
-	spawnFakeDesktop(t, root)
+	spawnFakeProcess(t, filepath.Join(root, "OpenCode-Desktop.exe"))
+	waitForLiveInstance(t, root)
+
 	dataRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dataRoot, "desktop"), 0o755); err != nil {
-		t.Fatalf("mkdir desktop: %v", err)
+	registration := serviceRegistrationPath(dataRoot)
+	if err := os.MkdirAll(filepath.Dir(registration), 0o755); err != nil {
+		t.Fatalf("mkdir state: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dataRoot, "desktop", "lockfile"), nil, 0o644); err != nil {
-		t.Fatalf("write lockfile: %v", err)
+	body := `{"id":"stale","version":"2.6.7","url":"http://127.0.0.1:28900","pid":` + strconv.Itoa(os.Getpid()) + `,"password":"secret"}`
+	if err := os.WriteFile(registration, []byte(body), 0o644); err != nil {
+		t.Fatalf("write registration: %v", err)
 	}
-	homeRoot := filepath.Join(dataRoot, "home")
-	configRoot := filepath.Join(dataRoot, "config", "opencode")
-	port, err := prepareServicePort(root, dataRoot, homeRoot, configRoot, "2.5.1", "")
+
+	port, err := prepareServicePort(root, dataRoot, "2.6.7", "")
 	if err != nil {
 		t.Fatalf("prepare service port: %v", err)
 	}
 	if port != 0 {
-		t.Fatalf("got port %d, want 0 with a live desktop process and lockfile", port)
+		t.Fatalf("got port %d, want 0 with a live desktop process", port)
 	}
-	if _, err := os.Stat(filepath.Join(configRoot, "service.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(serviceConfigPath(dataRoot)); !os.IsNotExist(err) {
 		t.Fatal("config service.json must not be written for a live instance")
+	}
+	if _, err := os.Stat(registration); err != nil {
+		t.Fatalf("registration must not be quarantined while an instance is alive: %v", err)
+	}
+	stale, err := filepath.Glob(registration + ".stale-*")
+	if err != nil {
+		t.Fatalf("glob stale: %v", err)
+	}
+	if len(stale) != 0 {
+		t.Fatalf("unexpected quarantined registration: %v", stale)
 	}
 }
 
 func TestPrepareServicePortReusesVerifiedService(t *testing.T) {
 	root := testRoot(t)
-	_, port := newInfoServer(t, "2.5.1", os.Getpid(), "secret")
+	_, port := newInfoServer(t, "2.6.7", os.Getpid(), "secret")
 	dataRoot := t.TempDir()
-	homeRoot := filepath.Join(dataRoot, "home")
-	stateDir := filepath.Join(homeRoot, ".local", "state", "opencode")
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+	registration := serviceRegistrationPath(dataRoot)
+	if err := os.MkdirAll(filepath.Dir(registration), 0o755); err != nil {
 		t.Fatalf("mkdir state: %v", err)
 	}
-	registration := filepath.Join(stateDir, "service.json")
-	body := `{"id":"test","version":"2.5.1","url":"http://127.0.0.1:` + strconv.Itoa(port) +
+	body := `{"id":"test","version":"2.6.7","url":"http://127.0.0.1:` + strconv.Itoa(port) +
 		`","pid":` + strconv.Itoa(os.Getpid()) + `,"password":"secret"}`
 	if err := os.WriteFile(registration, []byte(body), 0o644); err != nil {
 		t.Fatalf("write registration: %v", err)
 	}
-	configRoot := filepath.Join(dataRoot, "config", "opencode")
 
-	got, err := prepareServicePort(root, dataRoot, homeRoot, configRoot, "2.5.1", "")
+	got, err := prepareServicePort(root, dataRoot, "2.6.7", "")
 	if err != nil {
 		t.Fatalf("prepare service port: %v", err)
 	}
 	if got != port {
 		t.Fatalf("got port %d, want reused %d", got, port)
 	}
-	if _, err := os.Stat(filepath.Join(configRoot, "service.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(serviceConfigPath(dataRoot)); !os.IsNotExist(err) {
 		t.Fatal("reusing a verified service must not rewrite config service.json")
 	}
 	if _, err := os.Stat(registration); err != nil {
@@ -321,20 +381,17 @@ func TestPrepareServicePortRejectsForeignRegistration(t *testing.T) {
 
 	root := t.TempDir() // does not contain the test process's executable
 	dataRoot := t.TempDir()
-	homeRoot := filepath.Join(dataRoot, "home")
-	stateDir := filepath.Join(homeRoot, ".local", "state", "opencode")
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+	registration := serviceRegistrationPath(dataRoot)
+	if err := os.MkdirAll(filepath.Dir(registration), 0o755); err != nil {
 		t.Fatalf("mkdir state: %v", err)
 	}
-	registration := filepath.Join(stateDir, "service.json")
-	body := `{"id":"other","version":"2.5.1","url":"http://127.0.0.1:` + strconv.Itoa(port) +
+	body := `{"id":"other","version":"2.6.7","url":"http://127.0.0.1:` + strconv.Itoa(port) +
 		`","pid":` + strconv.Itoa(os.Getpid()) + `,"password":"secret"}`
 	if err := os.WriteFile(registration, []byte(body), 0o644); err != nil {
 		t.Fatalf("write registration: %v", err)
 	}
-	configRoot := filepath.Join(dataRoot, "config", "opencode")
 
-	got, err := prepareServicePort(root, dataRoot, homeRoot, configRoot, "2.5.1", "")
+	got, err := prepareServicePort(root, dataRoot, "2.6.7", "")
 	if err != nil {
 		t.Fatalf("prepare service port: %v", err)
 	}
@@ -344,7 +401,7 @@ func TestPrepareServicePortRejectsForeignRegistration(t *testing.T) {
 	if got < servicePortFrom || got > servicePortTo {
 		t.Fatalf("new port %d outside range", got)
 	}
-	if _, err := os.Stat(filepath.Join(configRoot, "service.json")); err != nil {
+	if _, err := os.Stat(serviceConfigPath(dataRoot)); err != nil {
 		t.Fatalf("config service.json not written: %v", err)
 	}
 	if _, err := os.Stat(registration); !os.IsNotExist(err) {
@@ -353,6 +410,77 @@ func TestPrepareServicePortRejectsForeignRegistration(t *testing.T) {
 	stale, err := filepath.Glob(registration + ".stale-*")
 	if err != nil || len(stale) != 1 {
 		t.Fatalf("quarantined registration not found: %v %v", stale, err)
+	}
+}
+
+func TestQuarantineServiceRegistrationUsesUniqueNames(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "service.json")
+	for _, content := range []string{"first-registration", "second-registration"} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write registration: %v", err)
+		}
+		if err := quarantineServiceRegistration(path, ""); err != nil {
+			t.Fatalf("quarantine: %v", err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("registration still present after quarantine: %v", err)
+		}
+	}
+	stale, err := filepath.Glob(path + ".stale-*")
+	if err != nil {
+		t.Fatalf("glob stale: %v", err)
+	}
+	if len(stale) != 2 {
+		t.Fatalf("got %d quarantined files, want 2: %v", len(stale), stale)
+	}
+	seen := map[string]bool{}
+	for _, file := range stale {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read quarantined file: %v", err)
+		}
+		seen[string(content)] = true
+	}
+	for _, want := range []string{"first-registration", "second-registration"} {
+		if !seen[want] {
+			t.Fatalf("quarantined content %q was lost: %v", want, stale)
+		}
+	}
+}
+
+func TestPrepareServicePortQuarantineFailureReturnsError(t *testing.T) {
+	root := t.TempDir() // does not contain the test process's executable
+	dataRoot := t.TempDir()
+	registration := serviceRegistrationPath(dataRoot)
+	if err := os.MkdirAll(filepath.Dir(registration), 0o755); err != nil {
+		t.Fatalf("mkdir state: %v", err)
+	}
+	// Port 28894 is outside the portable range, so the registration is untrusted.
+	body := `{"id":"stale","version":"2.6.7","url":"http://127.0.0.1:28894","pid":` +
+		strconv.Itoa(os.Getpid()) + `,"password":"secret"}`
+	if err := os.WriteFile(registration, []byte(body), 0o644); err != nil {
+		t.Fatalf("write registration: %v", err)
+	}
+
+	originalRename := renamePath
+	renamePath = func(oldpath, newpath string) error {
+		return os.ErrPermission
+	}
+	t.Cleanup(func() { renamePath = originalRename })
+
+	port, err := prepareServicePort(root, dataRoot, "2.6.7", "")
+	if err == nil {
+		t.Fatalf("prepareServicePort succeeded with port %d, want quarantine error", port)
+	}
+	if !strings.Contains(err.Error(), "quarantine") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, statErr := os.Stat(registration); statErr != nil {
+		t.Fatalf("untrusted registration disappeared despite failed quarantine: %v", statErr)
+	}
+	if _, statErr := os.Stat(serviceConfigPath(dataRoot)); !os.IsNotExist(statErr) {
+		t.Fatalf("config service.json must not be written when quarantine fails: %v", statErr)
 	}
 }
 

@@ -1,19 +1,24 @@
-// OpenCode Desktop portable launcher.
+// OpenCode Desktop 2.6 portable launcher.
 //
 // Locates the portable root from its own executable path, prepares the portable
-// home/appdata tree, picks a service port that cannot collide with an installed
+// data tree, picks a service port that cannot collide with an installed
 // OpenCode (which defaults to 28894), and starts OpenCode-Desktop.exe with the
 // original command line arguments.
 //
-// Environment for the child process:
-//   - OPENCODE_DESKTOP_TEST_ROOT redirects userData and the XDG paths.
-//   - USERPROFILE/HOME/APPDATA/LOCALAPPDATA keep Electron and the service
-//     registration inside the portable tree. On Windows the app deletes
-//     XDG_STATE_HOME, so the service registration falls back to
-//     %USERPROFILE%\.local\state; without these overrides it would write into
-//     the real user profile and could find/replace the installed app's service.
-//   - a free port is written to <root>\data\config\opencode\service.json so the
-//     sidecar never binds the installed app's 28894.
+// OpenCode Desktop 2.6 is a native Rust application (the thin loader
+// OpenCode-Desktop.exe loads OpenCode-Desktop.dll) with a bundled Bun CLI
+// sidecar. The environment set only for the child process redirects every
+// writable location into <root>\data:
+//   - RUNE_DIRS_ROOT=<root>\data\rune (desktop app directories)
+//   - XDG_DATA_HOME/XDG_CONFIG_HOME/XDG_CACHE_HOME/XDG_STATE_HOME=<root>\data\*
+//   - OPENCODE_CONFIG_DIR=<root>\data\config\opencode
+//   - USERPROFILE/HOME/APPDATA/LOCALAPPDATA=<root>\data\home...
+//   - TEMP/TMP/TMPDIR=<root>\data\tmp
+//   - OPENCODE_DISABLE_AUTOUPDATE=1
+//
+// Inherited OPENCODE*, RUNE* and XDG_* variables are scrubbed first so a
+// launcher started from another OpenCode session cannot leak its server or
+// directories into this copy.
 //
 // The launcher is a Windows GUI binary (built with -H windowsgui), so it never
 // opens a console window. Failures are written to data\logs\launcher.log and
@@ -38,6 +43,7 @@ import (
 
 const (
 	desktopExeName  = "OpenCode-Desktop.exe"
+	desktopDLLName  = "OpenCode-Desktop.dll"
 	title           = "OpenCode Portable"
 	servicePortFrom = 28895
 	servicePortTo   = 28995
@@ -52,6 +58,9 @@ var (
 	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
 	psapi                          = syscall.NewLazyDLL("psapi.dll")
 	procEnumProcesses              = psapi.NewProc("EnumProcesses")
+
+	// renamePath is a test seam for quarantine failure handling.
+	renamePath = os.Rename
 )
 
 func main() {
@@ -76,23 +85,28 @@ func main() {
 	desktopPath := filepath.Join(root, desktopExeName)
 	dataRoot := filepath.Join(root, "data")
 	homeRoot := filepath.Join(dataRoot, "home")
-	configRoot := filepath.Join(dataRoot, "config", "opencode")
+	runeRoot := filepath.Join(dataRoot, "rune")
 
-	// Electron fails with "Failed to get 'appData' path" unless the redirected
-	// profile directories exist. The state directory is where the service
-	// registration lands after the app deletes XDG_STATE_HOME on Windows.
 	for _, dir := range []string{
 		dataRoot,
 		filepath.Join(dataRoot, "logs"),
-		filepath.Join(dataRoot, "desktop"),
+		filepath.Join(dataRoot, "data", "opencode"),
+		filepath.Join(dataRoot, "config", "opencode"),
+		filepath.Join(dataRoot, "cache"),
+		filepath.Join(dataRoot, "state"),
+		filepath.Join(dataRoot, "tmp"),
 		homeRoot,
 		filepath.Join(homeRoot, "AppData", "Roaming"),
 		filepath.Join(homeRoot, "AppData", "Local"),
 		filepath.Join(homeRoot, "AppData", "LocalLow"),
 		filepath.Join(homeRoot, "Documents"),
 		filepath.Join(homeRoot, "Desktop"),
-		filepath.Join(homeRoot, ".local", "state", "opencode"),
-		configRoot,
+		runeRoot,
+		filepath.Join(runeRoot, "config"),
+		filepath.Join(runeRoot, "data"),
+		filepath.Join(runeRoot, "cache"),
+		filepath.Join(runeRoot, "state"),
+		filepath.Join(runeRoot, "logs"),
 	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			fatal(logPath, "cannot create directory "+dir+": "+err.Error())
@@ -100,36 +114,45 @@ func main() {
 		}
 	}
 
-	if _, err := os.Stat(desktopPath); err != nil {
-		fatal(logPath, fmt.Sprintf("cannot find %s next to the launcher: %v", desktopExeName, err))
-		return
-	}
-
-	if err := ensureOnboardingSettings(dataRoot, logPath); err != nil {
-		fatal(logPath, "cannot prepare first-launch settings: "+err.Error())
-		return
+	for _, required := range []string{desktopExeName, desktopDLLName} {
+		if _, err := os.Stat(filepath.Join(root, required)); err != nil {
+			fatal(logPath, fmt.Sprintf("cannot find %s next to the launcher: %v", required, err))
+			return
+		}
 	}
 
 	appVersion := expectedVersion(root)
-	port, err := prepareServicePort(root, dataRoot, homeRoot, configRoot, appVersion, logPath)
+	port, err := prepareServicePort(root, dataRoot, appVersion, logPath)
 	if err != nil {
 		fatal(logPath, "cannot prepare the portable service port: "+err.Error())
 		return
 	}
 
 	overrides := map[string]string{
-		"OPENCODE_DESKTOP_TEST_ROOT":                     dataRoot,
-		"OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION": "1",
-		"USERPROFILE":  homeRoot,
-		"HOME":         homeRoot,
-		"APPDATA":      filepath.Join(homeRoot, "AppData", "Roaming"),
-		"LOCALAPPDATA": filepath.Join(homeRoot, "AppData", "Local"),
+		"RUNE_DIRS_ROOT":              runeRoot,
+		"XDG_DATA_HOME":               filepath.Join(dataRoot, "data"),
+		"XDG_CONFIG_HOME":             filepath.Join(dataRoot, "config"),
+		"XDG_CACHE_HOME":              filepath.Join(dataRoot, "cache"),
+		"XDG_STATE_HOME":              filepath.Join(dataRoot, "state"),
+		"OPENCODE_CONFIG_DIR":         filepath.Join(dataRoot, "config", "opencode"),
+		"USERPROFILE":                 homeRoot,
+		"HOME":                        homeRoot,
+		"APPDATA":                     filepath.Join(homeRoot, "AppData", "Roaming"),
+		"LOCALAPPDATA":                filepath.Join(homeRoot, "AppData", "Local"),
+		"TEMP":                        filepath.Join(dataRoot, "tmp"),
+		"TMP":                         filepath.Join(dataRoot, "tmp"),
+		"TMPDIR":                      filepath.Join(dataRoot, "tmp"),
+		"OPENCODE_DISABLE_AUTOUPDATE": "1",
 	}
 	env := childEnvironment(overrides)
 
 	logf(logPath, "launcher start: root=%q", root)
 	logf(logPath, "desktop=%q args=%q", desktopPath, os.Args[1:])
-	logf(logPath, "service port=%d", port)
+	if port > 0 {
+		logf(logPath, "service port=%d", port)
+	} else {
+		logf(logPath, "service port left unchanged (live portable instance present)")
+	}
 	for _, name := range sortedKeys(overrides) {
 		logf(logPath, "env %s=%q", name, overrides[name])
 	}
@@ -146,28 +169,6 @@ func main() {
 	logf(logPath, "started %s pid=%d", desktopExeName, cmd.Process.Pid)
 }
 
-// ensureOnboardingSettings writes the official first-launch flag before the
-// first start. Without it, a fresh userData shows the onboarding screen (and a
-// white window during its first render); the official store reads the boolean
-// from opencode.settings and skips onboarding when it is true. An existing file
-// is never overwritten, so user settings and later app-written fields survive.
-func ensureOnboardingSettings(dataRoot, logPath string) error {
-	path := filepath.Join(dataRoot, "desktop", "opencode.settings")
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	}
-	content, err := json.MarshalIndent(map[string]bool{"firstLaunchOnboardingComplete": true}, "", "\t")
-	if err != nil {
-		return err
-	}
-	content = append(content, '\n')
-	if err := os.WriteFile(path, content, 0o644); err != nil {
-		return err
-	}
-	logf(logPath, "wrote first-launch settings to %q", path)
-	return nil
-}
-
 // prepareServicePort keeps the sidecar away from the installed app's default
 // port (28894) and from other portable copies. A registration is reused only
 // when its PID still exists under this root AND /api/info authenticates with
@@ -175,22 +176,14 @@ func ensureOnboardingSettings(dataRoot, logPath string) error {
 // (another copy's service, dead PID, stale password, stale registration) makes
 // the launcher pick a fresh port and rewrite the config registration.
 //
-// A userData lockfile only blocks port changes when a Desktop/CLI process for
-// this root is actually alive; a stale lockfile is ignored.
-func prepareServicePort(root, dataRoot, homeRoot, configRoot, expectedVersion, logPath string) (int, error) {
-	lockfile := filepath.Join(dataRoot, "desktop", "lockfile")
-	if _, err := os.Stat(lockfile); err == nil {
-		if hasLivePortableInstance(root, logPath) {
-			logf(logPath, "userData lockfile and live portable process; leaving service configuration untouched")
-			return 0, nil
-		}
-		logf(logPath, "stale userData lockfile ignored; selecting a service port")
-	}
+// When a Desktop/CLI process for this root is already alive the launcher leaves
+// both the registration and the config untouched and lets the official
+// single-instance mechanism hand the launch over to the running copy.
+func prepareServicePort(root, dataRoot, expectedVersion, logPath string) (int, error) {
+	registrationPath := serviceRegistrationPath(dataRoot)
+	configPath := serviceConfigPath(dataRoot)
 
-	homeService := filepath.Join(homeRoot, ".local", "state", "opencode", "service.json")
-	configService := filepath.Join(configRoot, "service.json")
-
-	if registration, ok := readServiceRegistration(homeService); ok {
+	if registration, ok := readServiceRegistration(registrationPath); ok {
 		if registration.Port >= servicePortFrom && registration.Port <= servicePortTo && registration.Pid > 0 {
 			if exe, err := processImagePath(uint32(registration.Pid)); err == nil && isUnderRoot(exe, root) {
 				if expectedVersion != "" && verifyServiceAPI(registration.Port, registration.Password, expectedVersion, registration.Pid) {
@@ -206,12 +199,17 @@ func prepareServicePort(root, dataRoot, homeRoot, configRoot, expectedVersion, l
 		}
 	}
 
+	if hasLivePortableInstance(root, logPath) {
+		logf(logPath, "live portable Desktop/CLI process found; leaving service registration and config untouched")
+		return 0, nil
+	}
+
 	// A registration that failed validation must not be visible to the app at
 	// launch: otherwise the service manager would connect to the other copy's
 	// running sidecar even though this launcher picked a new config port.
-	if _, err := os.Stat(homeService); err == nil {
-		if err := quarantineServiceRegistration(homeService, logPath); err != nil {
-			logf(logPath, "cannot quarantine untrusted registration: %v", err)
+	if _, err := os.Stat(registrationPath); err == nil {
+		if err := quarantineServiceRegistration(registrationPath, logPath); err != nil {
+			return 0, fmt.Errorf("cannot quarantine untrusted service registration %q: %w", registrationPath, err)
 		}
 	}
 
@@ -219,23 +217,47 @@ func prepareServicePort(root, dataRoot, homeRoot, configRoot, expectedVersion, l
 	if err != nil {
 		return 0, err
 	}
-	if err := writeServicePortOnly(configService, port); err != nil {
+	if err := writeServicePortOnly(configPath, port); err != nil {
 		return 0, err
 	}
-	logf(logPath, "service port=%d written to %q", port, configService)
+	logf(logPath, "service port=%d written to %q", port, configPath)
 	return port, nil
+}
+
+// serviceRegistrationPath is the sidecar registration written by the CLI
+// ({id,version,url,pid,password}) under XDG_STATE_HOME.
+func serviceRegistrationPath(dataRoot string) string {
+	return filepath.Join(dataRoot, "state", "opencode", "service.json")
+}
+
+// serviceConfigPath is the service configuration under OPENCODE_CONFIG_DIR.
+func serviceConfigPath(dataRoot string) string {
+	return filepath.Join(dataRoot, "config", "opencode", "service.json")
 }
 
 // quarantineServiceRegistration renames an untrusted service registration so
 // the sidecar manager starts a fresh service instead of connecting to another
-// portable copy. The original file is preserved for diagnostics.
+// portable copy. The original file is preserved for diagnostics. The
+// quarantine name includes a nanosecond timestamp plus the launcher PID and a
+// numeric suffix if needed, so repeated quarantines in the same second never
+// overwrite an earlier one.
 func quarantineServiceRegistration(path, logPath string) error {
-	quarantine := fmt.Sprintf("%s.stale-%s", path, time.Now().Format("20060102T150405"))
-	if err := os.Rename(path, quarantine); err != nil {
-		return err
+	base := fmt.Sprintf("%s.stale-%s-%d", path, time.Now().Format("20060102T150405.000000000"), os.Getpid())
+	for suffix := 0; suffix < 1000; suffix++ {
+		quarantine := base
+		if suffix > 0 {
+			quarantine = fmt.Sprintf("%s-%d", base, suffix)
+		}
+		if _, err := os.Lstat(quarantine); !os.IsNotExist(err) {
+			continue
+		}
+		if err := renamePath(path, quarantine); err != nil {
+			return err
+		}
+		logf(logPath, "quarantined untrusted service registration -> %q", quarantine)
+		return nil
 	}
-	logf(logPath, "quarantined untrusted service registration -> %q", quarantine)
-	return nil
+	return fmt.Errorf("cannot find a unique quarantine name for %s", path)
 }
 
 type serviceRegistration struct {
@@ -248,7 +270,7 @@ type serviceRegistration struct {
 }
 
 // readServiceRegistration reads the registration written by the running
-// sidecar ({version,url,pid,password}) or the launcher's config ({port}).
+// sidecar ({version,url,pid,password}) or a port-only config ({port}).
 func readServiceRegistration(path string) (serviceRegistration, bool) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -280,10 +302,11 @@ func readServicePort(path string) (int, bool) {
 	return registration.Port, true
 }
 
-// expectedVersion reads the bundled CLI version. It is the version the running
-// sidecar must report before its registration can be reused.
+// expectedVersion reads the bundled CLI version at the portable root. It is
+// the version the running sidecar must report before its registration can be
+// reused.
 func expectedVersion(root string) string {
-	content, err := os.ReadFile(filepath.Join(root, "resources", "opencode-cli.version"))
+	content, err := os.ReadFile(filepath.Join(root, "opencode-cli.version"))
 	if err != nil {
 		return ""
 	}
@@ -326,8 +349,9 @@ func verifyServiceAPI(port int, password, expectedVersion string, expectedPid in
 	return true
 }
 
-// hasLivePortableInstance reports whether a Desktop or CLI process of this
-// copy is alive. The launcher itself and unrelated executables under the same
+// hasLivePortableInstance reports whether a Desktop (OpenCode-Desktop.exe or
+// opencode-desktop.exe) or CLI (opencode-cli.exe) process of this copy is
+// alive. The launcher itself and unrelated executables under the same
 // directory are ignored.
 func hasLivePortableInstance(root, logPath string) bool {
 	pids, err := enumProcesses()
@@ -444,9 +468,19 @@ func writeServicePortOnly(path string, port int) error {
 	return os.WriteFile(path, content, 0o644)
 }
 
-// childEnvironment returns the current environment with the portable overrides
-// applied. Windows environment variable names are case-insensitive, so existing
-// entries are matched case-insensitively and replaced instead of duplicated.
+// shouldScrubEnv reports whether an inherited environment variable could
+// redirect OpenCode/Rune directories or leak another session's server.
+func shouldScrubEnv(name string) bool {
+	upper := strings.ToUpper(name)
+	return strings.HasPrefix(upper, "OPENCODE") ||
+		strings.HasPrefix(upper, "RUNE") ||
+		strings.HasPrefix(upper, "XDG_")
+}
+
+// childEnvironment returns the current environment with inherited OpenCode,
+// Rune and XDG variables removed and the portable overrides applied. Windows
+// environment variable names are case-insensitive, so existing entries are
+// matched case-insensitively and replaced instead of duplicated.
 func childEnvironment(overrides map[string]string) []string {
 	normalized := make(map[string]string, len(overrides))
 	for name, value := range overrides {
@@ -460,13 +494,17 @@ func childEnvironment(overrides map[string]string) []string {
 		if i := strings.IndexByte(entry, '='); i >= 0 {
 			name = entry[:i]
 		}
-		if _, replaced := normalized[strings.ToUpper(name)]; replaced {
+		upper := strings.ToUpper(name)
+		if _, replaced := normalized[upper]; replaced {
+			continue
+		}
+		if shouldScrubEnv(name) {
 			continue
 		}
 		out = append(out, entry)
 	}
-	for name, value := range normalized {
-		out = append(out, name+"="+value)
+	for _, name := range sortedKeys(normalized) {
+		out = append(out, name+"="+normalized[name])
 	}
 	return out
 }

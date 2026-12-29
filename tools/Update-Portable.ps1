@@ -1,23 +1,27 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Upgrade the OpenCode-Portable program files while keeping the portable data.
+    Upgrade the OpenCode Desktop 2.6 portable program files while keeping the portable data.
 
 .DESCRIPTION
-    Downloads/verifies the official OpenCode Desktop installer, extracts it with
-    7-Zip, backs up the current program files, replaces the Electron program
-    files, removes resources\app-update.yml (portable builds are upgraded by this
-    script, not by the Electron updater) and regenerates SHA256SUMS.txt.
+    Downloads/verifies the official OpenCode Desktop 2.6 installer, extracts its
+    payload with the official installer's --stage mode (no 7-Zip, Node.js or
+    asar patch needed), backs up the current program files, replaces the native
+    2.6 program files (opencode-desktop.exe/dll are mapped to
+    OpenCode-Desktop.exe/dll), removes legacy 2.5.1 Electron program files when
+    present, writes VERSIONS.md and regenerates SHA256SUMS.txt.
 
     The portable data directory is never deleted or modified.  Running
     processes from the portable directory are detected and the upgrade is
-    refused; this script never kills OpenCode processes.
+    refused; this script never kills OpenCode processes.  If anything fails
+    after the replacement starts, the program files are restored with robocopy
+    from the backup (data\ and backup\ are excluded).
 
 .PARAMETER Version
-    Target version (default 2.5.1).
+    Target version (default 2.6.7).
 
 .PARAMETER Installer
-    Optional local installer.  When omitted the official installer URL is used.
+    Optional local installer.  When omitted the official installer is downloaded.
 
 .PARAMETER PortableRoot
     Portable root.  When omitted, the script resolves it from its own location:
@@ -30,7 +34,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter()][string]$Version = '2.5.1',
+    [Parameter()][string]$Version = '2.6.7',
     [Parameter()][string]$Installer,
     [Parameter()][string]$PortableRoot = $null,
     [Parameter()][switch]$Force
@@ -42,10 +46,37 @@ $ProgressPreference = 'SilentlyContinue'
 
 $script:ReleaseBase = 'https://github.com/anomalyco/opencode/releases/download'
 $script:InstallerUrlTemplate = 'https://opencode.ai/files/bin/{0}/opencode-desktop-win-x64.exe'
-# Pinned hashes used when SHA256SUMS cannot be fetched. 2.5.1 hash supplied by the user.
+$script:InstallerFileName = 'opencode-desktop-win-x64.exe'
+# Pinned SHA256 for the official win-x64 installer.  Other versions fall back
+# to the SHA256SUMS asset published with the GitHub release.
 $script:KnownInstallerHashes = @{
-    '2.5.1' = '439babeeb4c62cb9e468f96281835ceea975d2d6f99c13f3337f72197b90ce45'
+    '2.6.7' = 'a1c01f9824289eab1dbf34abcf0baf4c96d2bfcca121eb4f81ae53109b0c120c'
 }
+# Pinned source commit per release, matching maker\Make-Portable.ps1.
+$script:PinnedSourceCommits = @{
+    '2.6.7' = 'e78283a2217c8c7501c5b45a4687ab1781f8e8c2'
+}
+# Legacy 2.5.1 Electron program entries removed during upgrade.  Only these
+# exact names are touched; data, backup, tools, docs and support files stay.
+$script:LegacyElectronEntries = @(
+    'resources',
+    'locales',
+    'chrome_100_percent.pak',
+    'chrome_200_percent.pak',
+    'd3dcompiler_47.dll',
+    'dxcompiler.dll',
+    'dxil.dll',
+    'ffmpeg.dll',
+    'icudtl.dat',
+    'LICENSE.electron.txt',
+    'LICENSES.chromium.html',
+    'resources.pak',
+    'snapshot_blob.bin',
+    'v8_context_snapshot.bin',
+    'vk_swiftshader.dll',
+    'vk_swiftshader_icd.json',
+    'vulkan-1.dll'
+)
 $script:Started = Get-Date
 $script:BackupDir = $null
 $script:TempRoot = $null
@@ -73,13 +104,9 @@ function Get-Sha256 {
 
 function Get-PortableVersion {
     param([string]$Root)
-    $versionFile = Join-Path $Root 'resources\opencode-cli.version'
-    if (Test-Path -LiteralPath $versionFile) {
+    $versionFile = Join-Path $Root 'opencode-cli.version'
+    if (Test-Path -LiteralPath $versionFile -PathType Leaf) {
         return (Get-Content -LiteralPath $versionFile -Raw).Trim()
-    }
-    $desktop = Join-Path $Root 'OpenCode-Desktop.exe'
-    if (Test-Path -LiteralPath $desktop) {
-        return (Get-Item -LiteralPath $desktop).VersionInfo.ProductVersion
     }
     return $null
 }
@@ -118,55 +145,6 @@ function Assert-NoPortableProcesses {
     }
 }
 
-function Find-SevenZip {
-    param([string]$Root)
-    $candidates = @(
-        (Join-Path $Root 'build\tools\7z.exe'),
-        (Join-Path $Root 'tools\7z.exe'),
-        (Join-Path $PSScriptRoot '7z.exe'),
-        (Join-Path $PSScriptRoot '..\build\tools\7z.exe'),
-        (Join-Path $PSScriptRoot '..\..\build\tools\7z.exe'),
-        (Join-Path $env:ProgramFiles '7-Zip\7z.exe')
-    )
-    foreach ($candidate in $candidates) {
-        try {
-            $full = Resolve-FullPath $candidate
-        }
-        catch {
-            continue
-        }
-        if (Test-Path -LiteralPath $full) {
-            return $full
-        }
-    }
-    $command = Get-Command '7z.exe' -ErrorAction SilentlyContinue
-    if ($null -ne $command -and $command.Source) {
-        return $command.Source
-    }
-    throw '7z.exe not found. Expected build\tools\7z.exe below the portable root.'
-}
-
-function Find-AsarPatchScript {
-    param([string]$Root)
-    $candidates = @(
-        (Join-Path $PSScriptRoot 'patch-asar.js'),
-        (Join-Path $Root 'tools\patch-asar.js'),
-        (Join-Path $PSScriptRoot '..\build\patch-asar.js')
-    )
-    foreach ($candidate in $candidates) {
-        try {
-            $full = Resolve-FullPath $candidate
-        }
-        catch {
-            continue
-        }
-        if (Test-Path -LiteralPath $full) {
-            return $full
-        }
-    }
-    throw 'patch-asar.js not found. Expected tools\patch-asar.js next to this script or below the portable root.'
-}
-
 function Save-Download {
     param([string]$Url, [string]$Destination)
     Write-Step "downloading $Url"
@@ -179,9 +157,8 @@ function Save-Download {
 
 function Get-ExpectedInstallerHash {
     param([string]$TargetVersion, [string]$FileName)
-    $pinned = $null
     if ($script:KnownInstallerHashes.ContainsKey($TargetVersion)) {
-        $pinned = $script:KnownInstallerHashes[$TargetVersion]
+        return ([string]$script:KnownInstallerHashes[$TargetVersion]).ToLowerInvariant()
     }
     $url = "$script:ReleaseBase/v$TargetVersion/SHA256SUMS"
     $sumsPath = Join-Path $env:TEMP "opencode-SHA256SUMS-$TargetVersion.txt"
@@ -189,10 +166,6 @@ function Get-ExpectedInstallerHash {
         Save-Download -Url $url -Destination $sumsPath
     }
     catch {
-        if ($pinned) {
-            Write-Warn "could not download SHA256SUMS; using pinned SHA256 for ${TargetVersion}: $pinned"
-            return $pinned
-        }
         Write-Warn "could not download SHA256SUMS: $($_.Exception.Message)"
         return $null
     }
@@ -202,67 +175,193 @@ function Get-ExpectedInstallerHash {
             return $matches[1].ToLowerInvariant()
         }
     }
-    if ($pinned) {
-        Write-Warn "SHA256SUMS has no $FileName entry; using pinned SHA256 for ${TargetVersion}: $pinned"
-        return $pinned
-    }
     Write-Warn "SHA256SUMS does not contain an entry for $FileName"
     return $null
 }
 
-function Invoke-SevenZip {
-    param([string]$SevenZip, [string[]]$Arguments)
-    & $SevenZip @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "7-Zip failed with exit code $LASTEXITCODE"
+function Expand-InstallerStage {
+    param([string]$InstallerPath, [string]$TargetVersion, [string]$TempRoot)
+
+    $stageTarget = Join-Path $TempRoot 'app'
+    if (-not (Test-Path -LiteralPath $stageTarget)) {
+        New-Item -ItemType Directory -Path $stageTarget -Force | Out-Null
     }
+    Write-Step "staging official installer payload (--stage --dir) into $stageTarget ..."
+    $process = Start-Process -FilePath $InstallerPath -ArgumentList @('--stage', '--dir', "`"$stageTarget`"") -Wait -PassThru -ErrorAction Stop
+    if ($process.ExitCode -ne 0) {
+        throw "installer --stage failed with exit code $($process.ExitCode)"
+    }
+
+    $leaf = Split-Path -Leaf $stageTarget
+    $prestage = @(
+        Get-ChildItem -LiteralPath $TempRoot -Force -Directory -Filter (".$leaf.prestage-*") -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending
+    )
+    if ($prestage.Count -eq 0) {
+        throw "installer --stage did not create a .$leaf.prestage-* directory under $TempRoot"
+    }
+    $stagedDir = $prestage[0].FullName
+    Write-Step "staged payload: $stagedDir"
+
+    foreach ($name in @(
+            'opencode-desktop.exe', 'opencode-desktop.dll', 'opencode-cli.exe', 'opencode-cli.version',
+            'notification-icon.png', 'LICENSE', 'THIRD_PARTY_NOTICES.md'
+        )) {
+        $path = Join-Path $stagedDir $name
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "staged payload is missing $name : $stagedDir"
+        }
+        if ((Get-Item -LiteralPath $path).Length -le 0) {
+            throw "staged file is empty: $path"
+        }
+    }
+    $i18n = Join-Path $stagedDir 'i18n'
+    if (-not (Test-Path -LiteralPath $i18n -PathType Container)) {
+        throw "staged payload is missing i18n directory: $stagedDir"
+    }
+
+    $stagedVersion = (Get-Content -LiteralPath (Join-Path $stagedDir 'opencode-cli.version') -Raw).Trim()
+    if ($stagedVersion -ne $TargetVersion) {
+        throw "staged payload reports version '$stagedVersion', expected '$TargetVersion'"
+    }
+
+    # Sanity check the staged loader: --version must report the target version.
+    $stagedExe = Join-Path $stagedDir 'opencode-desktop.exe'
+    $stdout = Join-Path $TempRoot 'staged-version.out.txt'
+    $stderr = Join-Path $TempRoot 'staged-version.err.txt'
+    Remove-Item -LiteralPath $stdout, $stderr -Force -ErrorAction SilentlyContinue
+    $versionProcess = Start-Process -FilePath $stagedExe -ArgumentList @('--version') -WorkingDirectory $stagedDir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -Wait -ErrorAction Stop
+    $versionText = ''
+    foreach ($file in @($stdout, $stderr)) {
+        if (Test-Path -LiteralPath $file) {
+            $versionText += [string](Get-Content -LiteralPath $file -Raw -ErrorAction SilentlyContinue) + "`n"
+        }
+    }
+    $versionPattern = 'opencode-rune\s+' + [regex]::Escape($TargetVersion)
+    if ($versionProcess.ExitCode -ne 0 -or $versionText -notmatch $versionPattern) {
+        throw "staged opencode-desktop.exe --version did not report 'opencode-rune $TargetVersion' (exit $($versionProcess.ExitCode)): $($versionText.Trim())"
+    }
+    Write-Step ("staged payload OK: version={0}; {1}" -f $stagedVersion, (($versionText.Trim() -split "`r?`n")[0]))
+    return $stagedDir
 }
 
-function Get-ProgramEntries {
-    param([string]$NewApp)
-    $names = New-Object System.Collections.Generic.List[string]
-    foreach ($fixed in @(
-            'OpenCode-Desktop.exe', 'resources', 'locales',
-            'chrome_100_percent.pak', 'chrome_200_percent.pak',
-            'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'ffmpeg.dll',
-            'icudtl.dat', 'LICENSE.electron.txt', 'LICENSES.chromium.html',
-            'resources.pak', 'snapshot_blob.bin', 'v8_context_snapshot.bin',
-            'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll'
-        )) {
-        if (-not $names.Contains($fixed)) {
-            $names.Add($fixed)
+function Get-StagedProgramEntries {
+    param([string]$StagedDir)
+    $entries = New-Object System.Collections.Generic.List[object]
+    foreach ($entry in @(Get-ChildItem -LiteralPath $StagedDir -Force | Sort-Object Name)) {
+        $targetName = switch ($entry.Name) {
+            'opencode-desktop.exe' { 'OpenCode-Desktop.exe' }
+            'opencode-desktop.dll' { 'OpenCode-Desktop.dll' }
+            default { $entry.Name }
         }
+        $entries.Add([pscustomobject]@{
+                Source = $entry.FullName
+                TargetName = $targetName
+                IsContainer = [bool]$entry.PSIsContainer
+            })
     }
-    foreach ($entry in @(Get-ChildItem -LiteralPath $NewApp -Force)) {
-        if ($entry.Name -ne 'OpenCode.exe' -and -not $names.Contains($entry.Name)) {
-            $names.Add($entry.Name)
-        }
-    }
-    return $names.ToArray()
+    return $entries.ToArray()
 }
 
 function Update-Sha256Sums {
     param([string]$Root)
-    $entries = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force | Sort-Object FullName)
+    $rootFull = (Resolve-FullPath $Root).TrimEnd('\')
+    $entries = @(Get-ChildItem -LiteralPath $rootFull -Recurse -File -Force | Sort-Object FullName)
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($file in $entries) {
-        $relative = $file.FullName.Substring($Root.TrimEnd('\').Length).TrimStart('\').Replace('\', '/')
+        $relative = $file.FullName.Substring($rootFull.Length).TrimStart('\').Replace('\', '/')
         if ($relative -like 'data/*' -or $relative -like 'backup/*') {
             continue
         }
         if ($relative -eq 'SHA256SUMS.txt') {
             continue
         }
+        if ($relative -like '*/__pycache__/*') {
+            continue
+        }
+        if ($relative -like '__pycache__/*') {
+            continue
+        }
+        if ($relative -like '*.pyc') {
+            continue
+        }
         $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToUpperInvariant()
         $lines.Add($hash + '  ' + $relative)
     }
-    $sumsPath = Join-Path $Root 'SHA256SUMS.txt'
+    $sumsPath = Join-Path $rootFull 'SHA256SUMS.txt'
     [System.IO.File]::WriteAllLines(
         $sumsPath,
         [string[]]$lines.ToArray(),
         (New-Object System.Text.UTF8Encoding($false))
     )
     return $sumsPath
+}
+
+function Write-VersionsFile {
+    param(
+        [string]$Root,
+        [string]$TargetVersion,
+        [string]$InstallerPath,
+        [string]$InstallerHash
+    )
+    $launcherPath = Join-Path $Root 'OpenCodeStart.exe'
+    $desktopExe = Join-Path $Root 'OpenCode-Desktop.exe'
+    $desktopDll = Join-Path $Root 'OpenCode-Desktop.dll'
+    $cliExe = Join-Path $Root 'opencode-cli.exe'
+    $cliVersion = (Get-Content -LiteralPath (Join-Path $Root 'opencode-cli.version') -Raw).Trim()
+    $installer = Get-Item -LiteralPath $InstallerPath
+    # Same canonical naming as maker\Make-Portable.ps1 writes for releases.
+    $installerName = "opencode-desktop-win-x64-v$TargetVersion.exe"
+    $installerUrl = $script:InstallerUrlTemplate -f $TargetVersion
+    $sourceCommit = 'unknown'
+    if ($script:PinnedSourceCommits.ContainsKey($TargetVersion)) {
+        $sourceCommit = [string]$script:PinnedSourceCommits[$TargetVersion]
+    }
+    $buildDate = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz')
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('# OpenCode Desktop Portable - Versions')
+    $lines.Add('')
+    $lines.Add("Build date: $buildDate")
+    $lines.Add('')
+    $lines.Add('## OpenCode Desktop')
+    $lines.Add('')
+    $lines.Add('| Item | Value |')
+    $lines.Add('| --- | --- |')
+    $lines.Add("| Version | $TargetVersion |")
+    $lines.Add("| Source commit | ``$sourceCommit`` |")
+    $lines.Add("| Installer | ``$installerName`` |")
+    $lines.Add("| Installer URL | $installerUrl |")
+    $lines.Add("| Installer SHA256 | ``$($InstallerHash.ToUpperInvariant())`` |")
+    $lines.Add("| Installer size | $($installer.Length) bytes |")
+    $lines.Add("| opencode-cli.version | $cliVersion |")
+    foreach ($item in @(
+            @{ Name = 'OpenCode-Desktop.exe'; Path = $desktopExe },
+            @{ Name = 'OpenCode-Desktop.dll'; Path = $desktopDll },
+            @{ Name = 'opencode-cli.exe'; Path = $cliExe }
+        )) {
+        if (Test-Path -LiteralPath $item.Path -PathType Leaf) {
+            $lines.Add("| $($item.Name) SHA256 | ``$((Get-Sha256 -Path $item.Path).ToUpperInvariant())`` |")
+            $lines.Add("| $($item.Name) size | $((Get-Item -LiteralPath $item.Path).Length) bytes |")
+        }
+    }
+    $lines.Add('| Portable launcher | OpenCodeStart.exe (Go, windowsgui) |')
+    if (Test-Path -LiteralPath $launcherPath -PathType Leaf) {
+        $lines.Add("| Launcher SHA256 | ``$((Get-Sha256 -Path $launcherPath).ToUpperInvariant())`` |")
+        $lines.Add("| Launcher size | $((Get-Item -LiteralPath $launcherPath).Length) bytes |")
+    }
+    $lines.Add('')
+    $lines.Add('## Notes')
+    $lines.Add('')
+    $lines.Add("- Official OpenCode Desktop $TargetVersion Windows x64 build: native Rust desktop app (OpenCode-Desktop.exe loads OpenCode-Desktop.dll) with the bundled opencode-cli.exe sidecar.")
+    $lines.Add('- Official files are only renamed: opencode-desktop.exe -> OpenCode-Desktop.exe and opencode-desktop.dll -> OpenCode-Desktop.dll. No asar patch, no Electron files.')
+    $lines.Add('- Data is redirected into this directory with RUNE_DIRS_ROOT, XDG_* / OPENCODE_CONFIG_DIR, portable USERPROFILE/HOME/APPDATA/LOCALAPPDATA and TEMP/TMP/TMPDIR.')
+    $lines.Add('- The launcher selects a service port in 28895-28995 (never the installed app default 28894) and writes data\config\opencode\service.json.')
+    $lines.Add('- Automatic updates are disabled (RUNE_DIRS_ROOT disables the updater; OPENCODE_DISABLE_AUTOUPDATE=1 is also set).')
+    $lines.Add('- On first start the app copies the bundled CLI to data\rune\data\rune-opencode\cli\<version>-x64-<fingerprint>\ and downloads the browser engine on demand into data\rune\state\co.anomaly.opencode\browser-engine.')
+    $lines.Add('- Stop with Stop-OpenCode.bat / tools\Stop-Portable.ps1; update with Update-OpenCode.bat / tools\Update-Portable.ps1.')
+    $path = Join-Path $Root 'VERSIONS.md'
+    [System.IO.File]::WriteAllLines($path, [string[]]$lines.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
+    return $path
 }
 
 function Restore-ProgramBackup {
@@ -304,17 +403,18 @@ try {
     if (-not (Test-Path -LiteralPath $PortableRoot -PathType Container)) {
         throw "portable root not found: $PortableRoot"
     }
-    $launcher = Join-Path $PortableRoot 'OpenCodeStart.exe'
-    if (-not (Test-Path -LiteralPath $launcher)) {
-        # Legacy portable packages used OpenCode.exe as the launcher.
-        $legacyLauncher = Join-Path $PortableRoot 'OpenCode.exe'
-        if (Test-Path -LiteralPath $legacyLauncher) {
-            $launcher = $legacyLauncher
+    $missing = @()
+    foreach ($name in @('OpenCode-Desktop.exe', 'OpenCode-Desktop.dll', 'opencode-cli.version')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $PortableRoot $name) -PathType Leaf)) {
+            $missing += $name
         }
     }
-    $desktop = Join-Path $PortableRoot 'OpenCode-Desktop.exe'
-    if (-not (Test-Path -LiteralPath $desktop) -and -not (Test-Path -LiteralPath $launcher)) {
-        throw "does not look like an OpenCode-Portable root (no OpenCodeStart.exe/OpenCode-Desktop.exe): $PortableRoot"
+    if ($missing.Count -gt 0) {
+        throw "does not look like an OpenCode Desktop 2.6 portable root (missing: $($missing -join ', ')): $PortableRoot"
+    }
+    $launcher = Join-Path $PortableRoot 'OpenCodeStart.exe'
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        $launcher = $null
     }
 
     Assert-NoPortableProcesses -Root $PortableRoot
@@ -334,13 +434,13 @@ try {
         exit 0
     }
 
-    $expectedHash = Get-ExpectedInstallerHash -TargetVersion $Version -FileName 'opencode-desktop-win-x64.exe'
+    $expectedHash = Get-ExpectedInstallerHash -TargetVersion $Version -FileName $script:InstallerFileName
     if ([string]::IsNullOrWhiteSpace($Installer)) {
         if (-not $expectedHash) {
             throw 'SHA256SUMS could not be fetched or has no win-x64 entry; pass -Installer <path> to use a local installer.'
         }
         $downloadDir = Join-Path $env:TEMP "opencode-update-$Version"
-        $downloaded = Join-Path $downloadDir 'opencode-desktop-win-x64.exe'
+        $downloaded = Join-Path $downloadDir $script:InstallerFileName
         if ((Test-Path -LiteralPath $downloaded) -and ((Get-Sha256 -Path $downloaded) -eq $expectedHash)) {
             Write-Step "reusing verified installer $downloaded"
         }
@@ -367,49 +467,11 @@ try {
         Write-Warn "official SHA256SUMS unavailable; using local installer without external verification (sha256=$actualHash)"
     }
 
-    $sevenZip = Find-SevenZip -Root $PortableRoot
-    Write-Step "using 7-Zip: $sevenZip"
-
     $safeVersion = $Version -replace '[^0-9A-Za-z._-]', '_'
     $script:TempRoot = Join-Path $env:TEMP ("opencode-update-{0}-{1}" -f $safeVersion, ([guid]::NewGuid().ToString('N').Substring(0, 8)))
     New-Item -ItemType Directory -Path $script:TempRoot -Force | Out-Null
-    $installerExtract = Join-Path $script:TempRoot 'installer'
-    $appExtract = Join-Path $script:TempRoot 'app'
-    New-Item -ItemType Directory -Path $installerExtract -Force | Out-Null
 
-    Write-Step "extracting installer ..."
-    Invoke-SevenZip -SevenZip $sevenZip -Arguments @('x', '-y', "-o$installerExtract", $Installer)
-    $appArchive = Join-Path $installerExtract '$PLUGINSDIR\app-64.7z'
-    if (-not (Test-Path -LiteralPath $appArchive)) {
-        $alternative = Get-ChildItem -LiteralPath $installerExtract -Recurse -Filter 'app-64.7z' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($null -eq $alternative) {
-            $alternative = Get-ChildItem -LiteralPath $installerExtract -Recurse -Filter 'staged.7z' -ErrorAction SilentlyContinue | Select-Object -First 1
-        }
-        if ($null -eq $alternative) {
-            throw "app-64.7z not found in installer: $Installer"
-        }
-        $appArchive = $alternative.FullName
-    }
-    Write-Step "extracting application archive ..."
-    Invoke-SevenZip -SevenZip $sevenZip -Arguments @('x', '-y', "-o$appExtract", $appArchive)
-
-    $newDesktop = Join-Path $appExtract 'OpenCode.exe'
-    $newAsar = Join-Path $appExtract 'resources\app.asar'
-    if (-not (Test-Path -LiteralPath $newDesktop) -or -not (Test-Path -LiteralPath $newAsar)) {
-        throw "unexpected application archive layout (OpenCode.exe/resources\app.asar missing)"
-    }
-    $newVersionFile = Join-Path $appExtract 'resources\opencode-cli.version'
-    $newVersion = $null
-    if (Test-Path -LiteralPath $newVersionFile) {
-        $newVersion = (Get-Content -LiteralPath $newVersionFile -Raw).Trim()
-    }
-    else {
-        $newVersion = (Get-Item -LiteralPath $newDesktop).VersionInfo.ProductVersion
-    }
-    if ($newVersion -ne $Version) {
-        throw "downloaded program reports version '$newVersion', expected '$Version'"
-    }
-    Write-Step "extracted program version: $newVersion"
+    $stagedDir = Expand-InstallerStage -InstallerPath $Installer -TargetVersion $Version -TempRoot $script:TempRoot
 
     Assert-NoPortableProcesses -Root $PortableRoot
 
@@ -433,79 +495,67 @@ try {
     if ($LASTEXITCODE -ge 8) {
         throw "robocopy backup failed with exit code $LASTEXITCODE"
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $script:BackupDir 'OpenCode-Desktop.exe'))) {
-        throw "backup is missing OpenCode-Desktop.exe: $($script:BackupDir)"
+    foreach ($name in @('OpenCode-Desktop.exe', 'OpenCode-Desktop.dll', 'opencode-cli.exe')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $script:BackupDir $name) -PathType Leaf)) {
+            throw "backup is missing $name : $($script:BackupDir)"
+        }
     }
 
     $launcherHashBefore = $null
-    if (Test-Path -LiteralPath $launcher) {
+    if ($launcher) {
         $launcherHashBefore = Get-Sha256 -Path $launcher
     }
     $dataDir = Join-Path $PortableRoot 'data'
-    $officialAsarSha = $null
-    $patchedAsarSha = $null
-    $patchedAsarSize = $null
+    $legacyRemoved = New-Object System.Collections.Generic.List[string]
+    $fileHashes = [ordered]@{}
+    $fileSizes = [ordered]@{}
+    $versionsPath = $null
+    $sumsPath = $null
 
     # --- replace program files, with automatic rollback on failure ---
     try {
-        $programEntries = Get-ProgramEntries -NewApp $appExtract
-        foreach ($name in $programEntries) {
-            $targetPath = Join-Path $PortableRoot $name
+        $stagedEntries = @(Get-StagedProgramEntries -StagedDir $stagedDir)
+        foreach ($entry in $stagedEntries) {
+            $targetPath = Join-Path $PortableRoot $entry.TargetName
             if (Test-Path -LiteralPath $targetPath) {
                 Remove-Item -LiteralPath $targetPath -Recurse -Force
             }
-        }
-        foreach ($entry in @(Get-ChildItem -LiteralPath $appExtract -Force)) {
-            $targetPath = Join-Path $PortableRoot $entry.Name
-            if ($entry.Name -eq 'OpenCode.exe') {
-                Copy-Item -LiteralPath $entry.FullName -Destination $desktop -Force
-            }
-            elseif ($entry.PSIsContainer) {
-                Copy-Item -LiteralPath $entry.FullName -Destination $targetPath -Recurse -Force
+            if ($entry.IsContainer) {
+                Copy-Item -LiteralPath $entry.Source -Destination $targetPath -Recurse -Force
             }
             else {
-                Copy-Item -LiteralPath $entry.FullName -Destination $targetPath -Force
+                Copy-Item -LiteralPath $entry.Source -Destination $targetPath -Force
             }
         }
-        $updateYml = Join-Path $PortableRoot 'resources\app-update.yml'
-        if (Test-Path -LiteralPath $updateYml) {
-            Remove-Item -LiteralPath $updateYml -Force
+
+        # Remove leftover 2.5.1 Electron program files (never data/backup/tools/docs).
+        foreach ($legacy in $script:LegacyElectronEntries) {
+            $legacyPath = Join-Path $PortableRoot $legacy
+            if (Test-Path -LiteralPath $legacyPath) {
+                Remove-Item -LiteralPath $legacyPath -Recurse -Force
+                $legacyRemoved.Add($legacy)
+            }
         }
 
-        # The portable build must apply the 14-byte protocol-registration guard
-        # to every newly installed app.asar. Without it the packaged app writes
-        # HKCU\Software\Classes\opencode even though the launcher sets
-        # OPENCODE_DESKTOP_DISABLE_PROTOCOL_REGISTRATION=1.
-        $targetAsar = Join-Path $PortableRoot 'resources\app.asar'
-        if (-not (Test-Path -LiteralPath $targetAsar)) {
-            throw "new app.asar not found after replacement: $targetAsar"
+        # Verify the installed program files are byte-identical to the staged payload.
+        foreach ($pair in @(
+                @{ Installed = 'OpenCode-Desktop.exe'; Staged = 'opencode-desktop.exe' },
+                @{ Installed = 'OpenCode-Desktop.dll'; Staged = 'opencode-desktop.dll' },
+                @{ Installed = 'opencode-cli.exe'; Staged = 'opencode-cli.exe' }
+            )) {
+            $target = Join-Path $PortableRoot $pair.Installed
+            $staged = Join-Path $stagedDir $pair.Staged
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) {
+                throw "new program file missing after replacement: $target"
+            }
+            $targetHash = Get-Sha256 -Path $target
+            $stagedHash = Get-Sha256 -Path $staged
+            if ($targetHash -ne $stagedHash) {
+                throw "hash mismatch after replacement: $target ($targetHash != $stagedHash)"
+            }
+            $fileHashes[$pair.Installed] = $targetHash
+            $fileSizes[$pair.Installed] = (Get-Item -LiteralPath $target).Length
         }
-        $patchScript = Find-AsarPatchScript -Root $PortableRoot
-        $node = Get-Command node -ErrorAction SilentlyContinue
-        if (-not $node) {
-            throw 'Node.js is required to apply the 14-byte app.asar protocol patch; rolling back'
-        }
-        $officialAsarSha = Get-Sha256 -Path $targetAsar
-        $officialAsarSize = (Get-Item -LiteralPath $targetAsar).Length
-        Write-Step "official app.asar sha256: $officialAsarSha size=$officialAsarSize"
-        $patchOutput = & $node.Source $patchScript $targetAsar 2>&1
-        $patchCode = $LASTEXITCODE
-        $patchOutput | ForEach-Object { Write-Host ([string]$_) }
-        if ($patchCode -ne 0) {
-            throw "app.asar protocol patch failed with exit code $patchCode; rolling back"
-        }
-        $patchedAsarSize = (Get-Item -LiteralPath $targetAsar).Length
-        if ($patchedAsarSize -ne $officialAsarSize) {
-            throw "patched app.asar size $patchedAsarSize differs from official size $officialAsarSize; rolling back"
-        }
-        $checkOutput = & $node.Source $patchScript $targetAsar '--check' 2>&1
-        $checkCode = $LASTEXITCODE
-        $checkText = ($checkOutput | ForEach-Object { [string]$_ }) -join "`n"
-        if ($checkCode -ne 0 -or $checkText -notmatch '(?m)^PATCHED\b') {
-            throw "app.asar --check did not report PATCHED (exit $checkCode): $checkText; rolling back"
-        }
-        $patchedAsarSha = Get-Sha256 -Path $targetAsar
-        Write-Step "patched app.asar sha256: $patchedAsarSha size=$patchedAsarSize (unchanged)"
 
         $installedVersion = Get-PortableVersion -Root $PortableRoot
         if ($installedVersion -ne $Version) {
@@ -520,6 +570,18 @@ try {
         if (-not (Test-Path -LiteralPath $dataDir -PathType Container)) {
             throw 'portable data directory disappeared during the upgrade'
         }
+        if (Test-Path -LiteralPath (Join-Path $PortableRoot 'resources\app.asar')) {
+            throw 'legacy resources\app.asar still present after cleanup'
+        }
+
+        $versionsPath = Write-VersionsFile -Root $PortableRoot -TargetVersion $Version -InstallerPath $Installer -InstallerHash $actualHash
+        $sumsPath = Update-Sha256Sums -Root $PortableRoot
+        $expectedLine = (([string]$fileHashes['OpenCode-Desktop.exe']).ToUpperInvariant() + '  OpenCode-Desktop.exe')
+        $sumsLines = @(Get-Content -LiteralPath $sumsPath)
+        if (-not ($sumsLines -contains $expectedLine)) {
+            throw "SHA256SUMS.txt does not list the installed OpenCode-Desktop.exe hash"
+        }
+        Write-Step "regenerated $sumsPath"
     }
     catch {
         Write-Warn "replacement failed: $($_.Exception.Message)"
@@ -534,15 +596,6 @@ try {
         throw
     }
 
-    $sumsPath = Join-Path $PortableRoot 'SHA256SUMS.txt'
-    try {
-        $sumsPath = Update-Sha256Sums -Root $PortableRoot
-        Write-Step "regenerated $sumsPath"
-    }
-    catch {
-        Write-Warn "could not regenerate SHA256SUMS.txt: $($_.Exception.Message)"
-    }
-
     [ordered]@{
         status = 'ok'
         previous_version = $oldVersion
@@ -551,15 +604,19 @@ try {
         installer = $Installer
         installer_sha256 = $actualHash
         backup_path = $script:BackupDir
-        launcher_preserved = $true
-        app_asar_patch = 'PATCHED'
-        app_asar_official_sha256 = $officialAsarSha
-        app_asar_patched_sha256 = $patchedAsarSha
-        app_asar_size = $patchedAsarSize
-        app_update_yml_removed = -not (Test-Path -LiteralPath (Join-Path $PortableRoot 'resources\app-update.yml'))
+        staged_payload = $stagedDir
+        legacy_electron_removed = @($legacyRemoved.ToArray())
+        launcher_preserved = [bool]$launcherHashBefore
+        launcher_sha256 = $launcherHashBefore
+        program_files = [ordered]@{
+            'OpenCode-Desktop.exe' = [ordered]@{ sha256 = $fileHashes['OpenCode-Desktop.exe']; size = $fileSizes['OpenCode-Desktop.exe'] }
+            'OpenCode-Desktop.dll' = [ordered]@{ sha256 = $fileHashes['OpenCode-Desktop.dll']; size = $fileSizes['OpenCode-Desktop.dll'] }
+            'opencode-cli.exe' = [ordered]@{ sha256 = $fileHashes['opencode-cli.exe']; size = $fileSizes['opencode-cli.exe'] }
+        }
+        versions_md = $versionsPath
         sha256sums = $sumsPath
         duration_seconds = [math]::Round(((Get-Date) - $script:Started).TotalSeconds, 3)
-    } | ConvertTo-Json -Depth 5
+    } | ConvertTo-Json -Depth 6
 }
 catch {
     Write-Host "[Update-Portable] ERROR: $($_.Exception.Message)"
