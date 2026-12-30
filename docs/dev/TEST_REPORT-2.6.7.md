@@ -12,6 +12,7 @@
 - 按建议修复后，第二轮由**新 reviewer 会话**独立复验：**PASS**（无阻塞项；剩 3 条纯文案/外观级建议）。
 - 总控最终核验：D:/F: 双盘、原版 2.4.2 保护、基线 hash/注册表/协议/28894 服务全部一致。
 - 最新追加 `service.json` 字段保留修复（远程访问/配对与密码重启不丢）已通过 `go test` 与 scratch 副本实测，见第 5 节末条。
+- 2026-12-30 插件/扩展数据补齐修复（`pet-status`、历史附件、browse 配对数据、`-DataFrom`/`migrate.py` 插件路径）已由全新 reviewer 会话独立验收 **PASS**（无阻塞项），见第 7 节；最新最终产物值以第 7.4 节为准。
 
 ## 2. 最终产物关键值
 
@@ -24,17 +25,17 @@
 | `OpenCode-Desktop.dll` | 167,098,248 bytes，SHA256 `416C744C9722356DEE1B3168D9825300A37ED3525D3ED06838493D57AF6A4C1D`（官方 2.6.7 仅改名） |
 | `opencode-cli.exe` | 273,401,224 bytes，SHA256 `28499B3E75EACB560F2C0DDFA83426A74AA9341B5EE589416ADAF69CE6A229BB` |
 | `opencode-cli.version` | `2.6.7` |
-| `SHA256SUMS.txt` | 149 行，自检 0 bad（排除 data/backup/自身/pycache）；文件 SHA256 `0A797218AB1969F85BF3345053C8583A5F83FF54C97889CCC0037F6292A8220B` |
+| `SHA256SUMS.txt` | 149 行，自检 0 bad（排除 data/backup/自身/pycache）；文件 SHA256 `2E3B57BC356D958CF26DBA9647082E091C68BC71F9CBB7DC11F69406DA093743`（2026-12-30 修复后最新值；修复前该轮为 `0A797218...A8220B`，见 §7.4） |
 | `VERSIONS.md` | 根与便携包一致；SHA256 `FEFDD7589631B30799326C96669EEE33A9FB5CE232B5A894B8ED5951D90886D2` |
 | `opencode.db` | SHA256 `F5BEB3A06CD85D3C9566C46C690F038A633B9427253087B7016F23EBBB8E7261`；`integrity_check=ok`；`session_v2=486`、`session_message=68,320`、`session_part=134,308`、`migration=80` |
-| `dist\OpenCodePortableMaker.zip` | 2,302,490 bytes，SHA256 `69A794A349BCDAA6D390F81600CBC7662D79AE5415B86488590093D41AEA0487`（16 entries） |
+| `dist\OpenCodePortableMaker.zip` | 2,290,777 bytes，SHA256 `4645E24040DF02E6B0F804A65C2FE4AD6C865B5BB1F29506562A86F63B7D28B6`（16 entries；2026-12-30 修复后最新值，修复前该轮为 2,302,490 bytes / `69A794A3...A0487`，见 §7.4） |
 | 旧 2.5.1 备份 | `D:\code\opencode-portable\backup\OpenCode-Portable-2.5.1`；`F:\OpenCode-Portable-2.5.1` |
 
 ## 3. 第一轮独立 reviewer 验收（全量）
 
 测试对象为最终交付包（只读）的完整副本 `build\review-2.6.7\copy1`、`copy2`（中文+空格路径）等，证据保留在 `build\review-2.6.7\evidence\`。
 
-> 注：第 3/4 节为历史 reviewer 轮次记录，其中的 147 行 / 2,286,412 bytes / `182FDD...` / 16 entries、旧 `--stage`/安装包 exe 执行/`-Installer` 参数与旧 VERSIONS `Installer` 字段等均为当时历史值/历史做法；当前最终方案为官方桌面 ZIP 直接解压（不执行安装器/任何 exe），当前最终值见第 2 节与第 5 节收尾条（149 行 / 2,302,490 bytes / `69A7...0487` / 16 entries）。
+> 注：第 3/4 节为历史 reviewer 轮次记录，其中的 147 行 / 2,286,412 bytes / `182FDD...` / 16 entries、旧 `--stage`/安装包 exe 执行/`-Installer` 参数与旧 VERSIONS `Installer` 字段等均为当时历史值/历史做法；当前最终方案为官方桌面 ZIP 直接解压（不执行安装器/任何 exe）；2026-12-30 修复后的最新最终值见第 2 节与第 7.4 节（149 行 / 2,290,777 bytes / `4645E240...28B6` / 16 entries；`SHA256SUMS.txt` 文件 SHA `2E3B57BC...93743`）。
 
 | 验收项 | 结果与关键证据 |
 | --- | --- |
@@ -78,7 +79,7 @@
 
 - **feed 版本校验修复（reviewer 复检）**：`tools\Update-Portable.ps1` 的本地变量 `$targetVersion` 与参数 `$TargetVersion` 大小写不敏感同名，导致 feed 版本不匹配检查失效；已重命名为 `$feedVersion`（Make-Portable 同步改同名），3 处 `Update-Portable.ps1` 一致（SHA256 `11A30331E349199FB11010E98525C879F8925BE1C1EF8495A179BBA48356E3BD`；parse 0 errors）。scratch 副本实测：`-Version 2.6.8 -Zip <dummy/evil zip> -Force` exit 1，先警告 2.6.8 无 published SHA256/size（feed 2.6.7 != 2.6.8）后 ZIP 校验失败（非 `expected c5194e...`）；`-Version 2.6.8` 无 `-Zip` exit 1 明确错误、不下载 2.6.7、不改包；`-Version 2.6.7 -Zip <local zip> -Force` exit 0、backup 生成、data/DB `F5BE...E7261` 与 launcher `E507...2B88` 不变、VERSIONS `Source archive`、SHA 149/0 bad；`-Installer` 仍明确拒绝。最终：zip 16 entries 2,295,761 bytes / `9453E94D...523F`、SHA256SUMS 149 行 0 bad（文件 `572C9B5D...0383`）、VERSIONS `52B8...3324`、DB/launcher 未变；`tests\t2_update_fixture.py` 与 `TEST_PLAN-2.6.7.md` 文案已同步。
 
-- **`data\config\opencode\service.json` 字段保留修复（远程访问/配对设置与密码关闭重开/重启不丢，最新最终）**：旧 `PortableLauncher\main.go` 在选端口后直接写 `{"port":N}`，会清空 `remote`/`remoteAccepted`/`password` 等字段。现新增 `writeServiceConfigPort`：读取现有配置 JSON 对象，保留全部字段（`remote`/`remote.route`、`remoteAccepted`、`password`、`hostname`、`cors`、`env`、`disabled` 及未知字段）并仅更新 `port`，输出格式化 JSON+换行，同目录临时文件+重命名写入（0644）；缺失/空/坏 JSON/数组/null/标量/尾随垃圾时写 `{"port":N}`。`prepareServicePort` 在 28895–28995 内优先复用原配置中当前空闲的 `port`（测试绑定），否则 `findFreePort`；注册校验/隔离/单实例逻辑不变；日志记录保留字段/端口。`PortableLauncher\build.ps1` 的相对 `-OutputPath` 改为在 `Push-Location` 前按调用目录解析；`PortableLauncher\README.md`、`build\portable-README.md`、根 `README.md` 及 payload/最终包 README 已更新字段保留行为。单测（`go test -count=1 -v ./...` 全部 PASS）：保留全部字段含未知字段并只改 port、缺失/空/坏 JSON/数组/null/标量/尾随垃圾→纯 port、`prepareServicePort` 保留 remote/password 且优先复用原空闲端口、原端口被占用时改选新端口并保留字段。scratch 副本（最终包复制到中文+空格路径 `...\Temp\opencode\svcpersist 中文 空格\OpenCode-Portable`）实测：首次 `Restart-OpenCode.bat` 启动生成 28895+密码、`Stop-OpenCode.bat` exit 0/0 进程；注入 `remote:{"route":"testroute"}`、`remoteAccepted:true`、`env:{"PAIR_TEST":"1"}`、`cors:["http://example.test"]` 及 `disabled`/未知字段后连续两轮重启：配置/注册密码保持原值、字段逐项保留、注册 `url` 端口 28895、`/api/info` 用注册密码与配置保存密码 Basic Auth 均 200（2.6.7）、stop exit 0/0 进程；另设 `hostname:"127.0.0.1"`（合法绑定地址）启动验证 `hostname` 保留、`/api/info` 返回 `urls` 含 `http://127.0.0.1:28895` 与 remote 路由 `https://testroute....opentunnel.xyz`、API 200、stop exit 0/0 进程；`launcher.log` 记录 `preferring existing service config port=28895 (currently free)` 与 `preserved existing config fields: cors,disabled,env,hostname,password,remote,remoteAccepted,unknownField; remote=true password=true`。最终值：launcher `OpenCodeStart.exe` 5,156,864 bytes / SHA256 `882839BABEA6747B6F4B2C3896DD1060E428ED86D424793FFAD513FEF13725E4`（build/maker payload/最终包三处一致，`maker\payload\OpenCodeStart.exe` 同步）；`VERSIONS.md` 根==包 SHA256 `FEFDD7589631B30799326C96669EEE33A9FB5CE232B5A894B8ED5951D90886D2`；`SHA256SUMS.txt` 149 行 0 bad（文件 SHA256 `0A797218AB1969F85BF3345053C8583A5F83FF54C97889CCC0037F6292A8220B`）；`dist\OpenCodePortableMaker.zip` 16 entries、2,302,490 bytes、SHA256 `69A794A349BCDAA6D390F81600CBC7662D79AE5415B86488590093D41AEA0487`（条目 vs maker 磁盘 0 mismatch）；最终包 data 仅 config/data、DB `F5BE...E7261` 未变；无测试进程/scratch 残留。
+- **`data\config\opencode\service.json` 字段保留修复（远程访问/配对设置与密码关闭重开/重启不丢；该轮最终，后续修复后的最新最终值见 §7.4）**：旧 `PortableLauncher\main.go` 在选端口后直接写 `{"port":N}`，会清空 `remote`/`remoteAccepted`/`password` 等字段。现新增 `writeServiceConfigPort`：读取现有配置 JSON 对象，保留全部字段（`remote`/`remote.route`、`remoteAccepted`、`password`、`hostname`、`cors`、`env`、`disabled` 及未知字段）并仅更新 `port`，输出格式化 JSON+换行，同目录临时文件+重命名写入（0644）；缺失/空/坏 JSON/数组/null/标量/尾随垃圾时写 `{"port":N}`。`prepareServicePort` 在 28895–28995 内优先复用原配置中当前空闲的 `port`（测试绑定），否则 `findFreePort`；注册校验/隔离/单实例逻辑不变；日志记录保留字段/端口。`PortableLauncher\build.ps1` 的相对 `-OutputPath` 改为在 `Push-Location` 前按调用目录解析；`PortableLauncher\README.md`、`build\portable-README.md`、根 `README.md` 及 payload/最终包 README 已更新字段保留行为。单测（`go test -count=1 -v ./...` 全部 PASS）：保留全部字段含未知字段并只改 port、缺失/空/坏 JSON/数组/null/标量/尾随垃圾→纯 port、`prepareServicePort` 保留 remote/password 且优先复用原空闲端口、原端口被占用时改选新端口并保留字段。scratch 副本（最终包复制到中文+空格路径 `...\Temp\opencode\svcpersist 中文 空格\OpenCode-Portable`）实测：首次 `Restart-OpenCode.bat` 启动生成 28895+密码、`Stop-OpenCode.bat` exit 0/0 进程；注入 `remote:{"route":"testroute"}`、`remoteAccepted:true`、`env:{"PAIR_TEST":"1"}`、`cors:["http://example.test"]` 及 `disabled`/未知字段后连续两轮重启：配置/注册密码保持原值、字段逐项保留、注册 `url` 端口 28895、`/api/info` 用注册密码与配置保存密码 Basic Auth 均 200（2.6.7）、stop exit 0/0 进程；另设 `hostname:"127.0.0.1"`（合法绑定地址）启动验证 `hostname` 保留、`/api/info` 返回 `urls` 含 `http://127.0.0.1:28895` 与 remote 路由 `https://testroute....opentunnel.xyz`、API 200、stop exit 0/0 进程；`launcher.log` 记录 `preferring existing service config port=28895 (currently free)` 与 `preserved existing config fields: cors,disabled,env,hostname,password,remote,remoteAccepted,unknownField; remote=true password=true`。最终值：launcher `OpenCodeStart.exe` 5,156,864 bytes / SHA256 `882839BABEA6747B6F4B2C3896DD1060E428ED86D424793FFAD513FEF13725E4`（build/maker payload/最终包三处一致，`maker\payload\OpenCodeStart.exe` 同步）；`VERSIONS.md` 根==包 SHA256 `FEFDD7589631B30799326C96669EEE33A9FB5CE232B5A894B8ED5951D90886D2`；`SHA256SUMS.txt` 149 行 0 bad（文件 SHA256 `0A797218AB1969F85BF3345053C8583A5F83FF54C97889CCC0037F6292A8220B`）；`dist\OpenCodePortableMaker.zip` 16 entries、2,302,490 bytes、SHA256 `69A794A349BCDAA6D390F81600CBC7662D79AE5415B86488590093D41AEA0487`（条目 vs maker 磁盘 0 mismatch）；最终包 data 仅 config/data、DB `F5BE...E7261` 未变；无测试进程/scratch 残留。
 
 ## 6. 未验证项 / 限制
 
@@ -88,3 +89,48 @@
 4. `RUNE_DIRS_ROOT` 是官方隔离/测试钩子，未来大版本可能改变；固定 2.6.7 已记录兜底。
 5. `Update-Portable.ps1` 只对 2.6+ 便携根生效；2.5.1 Electron 根升级需用 `install.bat -DataFrom` / `maker\Make-Portable.ps1 -DataFrom` 新建 2.6.7 包。
 6. 非常大的历史会话（数千 parts）UI 预览可能较慢，数据完整。
+
+## 7. 插件/扩展数据补齐修复追加验证（2026-12-30）
+
+对应计划：`docs/dev/PLAN-2.6.7-plugin-data-fix.md`。修复范围：D:/F: 交付包补齐 `pet-status` skill / 291 个历史附件 / browse 配对数据；`Make-Portable.ps1 -DataFrom` 复制 `data\cache` 并校验插件关键路径；`migrate.py` 迁移 browse 并输出 `extensions`/`browse` 摘要；文档与 maker zip/最终包同步。
+
+### 7.1 数据对账
+
+| 项 | 证据 |
+| --- | --- |
+| 交付包 D:/F: `data` | 各 **4513 文件**（修复前 4217）；`config\opencode` 82（`skills` 78 含 `pet-status` 2 文件）、`data\opencode` 4428（`snapshot` 4134 + `shell` 281 + `tool-output` 10 + `opencode.db`/`-wal`/`-shm`）、`data\browse` 3；`data` 顶层仅 `config`、`data`，无 `service.json`/`rune`/`cache`/`state`/`home`/`tmp`/`logs` |
+| `pet-status`（D/F 与原版逐字节一致） | `SKILL.md` 9,592 bytes / `FB982981D58A8D6B9513F42088394A5D2E9BC4DDDC45FA314FACC1C1D54F57B7`；`scripts\pet_status.cjs` 41,230 bytes / `08D096F406F31A37BE25F98568D85F5648BEC75E238CAD18C384060E35D92A31` |
+| 历史附件（来自 2.5.1 备份，逐字节一致） | `shell\` 281 文件（484,299 bytes）、`tool-output\` 10 文件（1,412,797 bytes） |
+| browse 配对数据（来自原版 `~/.local/share/browse`） | `browsers.json` 124B `99CF2A4003380688DFF009703E4840FE4F55E5FF853763FE202595690B6B6AA4`；`browser-tokens.json` 281B `893C2435D8BD2D750BD31DA2CCF3494A1025544733443AB5450CD730BBA2CD0E`；`relay-token` 44B `7B6FCC397EE9D4A7D924BB85ACDF32547F9037B5621FCADDE33AF883AFC5AE95`；未复制 `browser-tokens.lock`、`relays/`、`~/.config/browse/settings.json`、`~/.local/state/browse` |
+| 旧 2.5.1 备份对账 | 备份 `data` 4509 文件；除 DB/WAL/SHM 外 4506 个在新包全部存在；4505 个哈希一致；唯一差异为旧 `data\data\browse\relay-token`（`9C855B02...701E7`）被原版当前 `relay-token`（`7B6FCC39...C5AE95`）替代（按任务要求从原版复制，旧备份未改） |
+| D/F 一致性 | 整包各 4663 文件，D-only=0 / F-only=0；仅既有的 `data\data\opencode\opencode.db-wal` / `-shm` 内容不同（未改动；主库哈希相同） |
+| DB | D/F `opencode.db` 998,195,200 bytes / `F5BEB3A06CD85D3C9566C46C690F038A633B9427253087B7016F23EBBB8E7261`；`PRAGMA integrity_check=ok`；`session_v2=486`、`session_message=68,320`、`session_part=134,308`、`migration=80`（immutable=1 只读查询，查询前后 db/wal/shm 哈希不变） |
+| 备份 | `backup\pre-plugin-fix-20261230\manifest.json`（`overwritten_files=0`，受影响路径修复前均为空/不存在，未覆盖任何现有文件） |
+
+### 7.2 `-DataFrom` 合成源实测
+
+- 合成源 21 文件，含 `data\config\opencode\plugins\demo\{plugin.toml,plugin.json}`、`plugins-override\override.json`、`skills\pet-status\...`、`agents\developer.md`、`cli.json`、`data\cache\opencode\node_modules\x\index.js` + `package.json`、`data\data\browse\3 文件`、`data\data\opencode\{shell 2,tool-output 1,snapshot 1}`、`data\rune\data\rune-opencode\plugins\...`、`data\rune\data\rune-opencode\cli\should-not-copy.txt`、`data\rune\config\rune-opencode\plugins-override\...`、`data\desktop\seed.txt`。
+- `Maker\Make-Portable.ps1 -Zip build\downloads\opencode-desktop-win-x64-v2.6.7.zip -DataFrom <synth> -OutputDir <scratch> -NoLaunch`：exit 0（13.8s），日志 `Copied data\cache ... : 2 file(s)`、`Verified data\config\opencode\plugins : 2 file(s)` / `plugins-override : 1` / `skills : 2` / `agents : 1` / `cli.json : 1` / `rune\data\rune-opencode\plugins : 1` / `rune\config\rune-opencode\plugins-override : 1` / `data\browse : 3` / `data\opencode\shell : 2` / `data\opencode\tool-output : 1`、`DataFrom verification passed: 10 path(s) checked`、`Published package self-check passed: 149 entries`。目标文件全部存在，`cli` 排除、`desktop` seed 在 2.6 源下不复制、无 `service.json`。
+- 负向：删除目标 `data\data\opencode\tool-output\out.txt` 后调用提取的 `Test-DataFromPaths`，抛出 `DataFrom verification failed for data\data\opencode\tool-output : source has 1 file(s), target has 0`。
+- `-Force -DataFrom`：2.5.1 式源（含 `data\desktop`、无 `rune`）首次 exit 0 且 seed 复制；再以含 `data\cache`/plugins/browse 的源 `-Force -DataFrom` exit 0，cache/插件/browse 写入、seed 保留、`backup\maker-20261230-122452\data` 生成、校验 149 条；scratch 已删除。
+
+### 7.3 `migrate.py` 测试
+
+- `python tests\t2_test_migrate.py` exit 0：PASS `dry-run + migration + force + schema detection`。fixture 含 `.config/opencode/plugins/demo/{plugin.toml,plugin.json}`、`plugins-override/override.json`、`skills/pet-status/{SKILL.md,scripts/pet_status.cjs}`、`cli.json`、`.local/share/browse/{browsers.json,browser-tokens.json,relay-token,browser-tokens.lock,relays/19988/tabs.json,runtime-extra.txt}`、`.config/browse/settings.json`、`.local/state/browse/runtime.json`。
+- 断言：dry-run `extensions.source = {plugins:2, plugins_override:1, skills:3, agents:1, cli_json:1}`、`browse.status=planned`、`migrated_names=[browsers.json,browser-tokens.json,relay-token]`；实际迁移目标含全部插件/技能/cli 文件，目标 `data\data\browse` 3 文件哈希与源一致且无 lock/relays/runtime-extra/settings；`extensions.destination` 一致；`browse.status=migrated`；原数据备份含 `browse\browsers.json`；`--force` 预迁移备份含 `browse\browsers.json`；无 browse 源的 new-schema dry-run `browse.status=skipped`、扩展计数全 0 且 exit 0。
+- 其余：`python tests\t2_test_backup_portable.py` PASS、`python tests\t2_test_wal.py` PASS。
+
+### 7.4 打包/哈希/启动实测
+
+- `dist\OpenCodePortableMaker.zip`：16 entries、**2,290,777 bytes**、SHA256 `4645E24040DF02E6B0F804A65C2FE4AD6C865B5BB1F29506562A86F63B7D28B6`；逐条哈希 vs `maker\` 磁盘 0 mismatch、`testzip=None`；`Expand-Archive` 到 scratch 得 16 文件且哈希一致、`Make-Portable.ps1` parse 0 errors；`dist\README.md` 已同步。
+- 最终包 `SHA256SUMS.txt`：D/F 各 **149 行**、自检 **0 bad**、SHA256 `2E3B57BC356D958CF26DBA9647082E091C68BC71F9CBB7DC11F69406DA093743`（D==F）；`VERSIONS.md` 未改（根==D==F `FEFDD7589631B30799326C96669EEE33A9FB5CE232B5A894B8ED5951D90886D2`）。
+- 同步哈希：`README.md`（根 `85446611EE27442C1D25A1A9C96D9904799682D9E5B1809384E8EA31A4217380`；`build\portable-README.md` = payload = D/F `ED11AF32F2BCA567CDCF4FB87BD7403FCEFCFD83C69277010365D96F65298B6E`）；`docs\MIGRATION.md` = payload = D/F `0459F93EBC7879C70223D86A2D83596BC93355D73C9D4B076F8AE427770B6F27`；`tools\migrate.py` = payload = D/F `C3BCBAB07CC08C4B4EC027DC3D9577E271BEC37264B7037D93BF64BB465BD4D9`；`maker\Make-Portable.ps1` `AEA1F67EADD256C2C3BB4553D63EC4C8FEF9369F1EFCF02A3EA6C17888ABB200`；`dist\README.md` `1369646EE94439ACB9A00E07C483A6666E44BEA791D1EFC0EDB1540AF6126391`。
+- scratch 启动（`%TEMP%\opencode\plugin-fix-test\插件 修复测试\OpenCode-Portable`，已删除）：`Restart-Portable.ps1 -PortableRoot <scratch>` exit 0；`service.json` `version=2.6.7`、`url=http://127.0.0.1:28895`、`pid=3360`；`/api/info` 2.6.7；`GET /api/skill` 200、7 个技能含 `pet-status`（id `pet-status`，name `pet-status（宠物状态查询）`，content_len 4838）、`grilling`、`kicad-ai`；`data\data\opencode\log\opencode.log` 出现 2 条 `message="mcp connected" server=browse tools=26`；`Stop-Portable.ps1` exit 0（`graceful=true`、`graceful-uia-quit` 2.65s、`force_fallback=false`、`remaining=[]`、service stop exit 0），残留进程 0、DB 仍 `F5BE...E7261`，scratch 删除。
+- `go test -count=1 ./...`（PortableLauncher）：exit 0，`ok opencode-portable-launcher 1.978s`。
+- 原版保护：`OpenCode.exe` `D61FB68E729D17C0F84418B4E4824231864AB51334910538254F07C7F3D74313`、`resources\app.asar` `A708A3E7DC2EA844E6ACF69E15E5EE683D99D8D3B7BB255A94551CE58F7D8E4B`、`~/.config/opencode/opencode.json` `5196E28B9AEC1FCBA34D63484999ED0716EB8B3A59477F1ACEC73191E6FE10C2` 均与基线一致；`HKCU\Software\Classes\opencode\shell\open\command` 仍指向原版 `OpenCode.exe`；`127.0.0.1:28894 LISTENING pid 20864`（原版 2.4.2 CLI，7 个原版 OpenCode.exe 进程仍在）；无便携进程残留。
+
+### 7.5 未验证 / 风险
+
+- 真实 Chrome 浏览器 relay 重连（已迁移 `data\data\browse` 配对数据，但本机测试仅确认 browse MCP `tools=26` 连接成功，未打开真实浏览器验证已配对标签页重连）。
+- U 盘实体运行（仍无可用 Removable 设备）。
+- 旧 2.5.1 `data\data\browse\relay-token` 与当前原版 `relay-token` 不同，已按任务要求采用原版值；若未来原版 token 轮换，需重新从 `~/.local/share/browse` 复制或运行 `migrate.py --force`。

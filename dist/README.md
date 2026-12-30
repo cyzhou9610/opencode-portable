@@ -17,7 +17,7 @@
   （`opencode-desktop-win-x64-v2.6.7.zip`，209,019,258 bytes，SHA256
   `C5194E0850742C79403496AF2F9C116312911678E1F84B6EB7ACA7BB115AD5F8`）；
   也支持 `-Zip`、`-OutputDir`、`-Version`、`-DataFrom`、`-Force`、`-NoLaunch`。
-- 大小：2,302,490 bytes；SHA256：`69A794A349BCDAA6D390F81600CBC7662D79AE5415B86488590093D41AEA0487`
+- 大小：2,290,777 bytes；SHA256：`4645E24040DF02E6B0F804A65C2FE4AD6C865B5BB1F29506562A86F63B7D28B6`
 - 内容（zip 根目录，16 entries）：
   - `Make-Portable.ps1`
   - `payload\OpenCodeStart.exe`（2.6.7 便携启动器，Go windowsgui）

@@ -41,10 +41,23 @@
 install.bat -DataFrom D:\旧路径\OpenCode-Portable
 ```
 
-会把旧目录的 `data\config` + `data\data` 复制到新便携目录（保留 486 个历史会话/配置），
-2.5.1 的 `data\desktop` 可作为 2.6 UI 状态种子，2.6 的 `data\rune` 应用数据也会迁移
-（跳过约 273 MB 的 `cli` 暂存目录）。目标 `OpenCode-Portable` 已存在时追加 `-Force`，
-现有 `data` 会先备份到 `backup\maker-<时间戳>\data`。
+会把旧目录的 `data\config` + `data\data` 以及存在时的 `data\cache`（npm 插件/工具缓存）
+复制到新便携目录（保留 486 个历史会话/配置），2.5.1 的 `data\desktop` 可作为 2.6 UI
+状态种子，2.6 的 `data\rune` 应用数据也会迁移（跳过约 273 MB 的 `cli` 暂存目录）。
+复制后会对插件/扩展/附件关键路径（`config\opencode\plugins`、`plugins-override`、
+`skills`、`agents`、`cli.json`，`rune` 的 plugins/plugins-override，`data\browse`、
+`data\opencode\shell`、`tool-output`）输出计数并校验，缺失或文件数不一致会报错。
+目标 `OpenCode-Portable` 已存在时追加 `-Force`，现有 `data` 会先备份到
+`backup\maker-<时间戳>\data`。
+
+插件/扩展位置：2.5.1/2.4.2 本地插件在 `data\config\opencode\plugins`，npm 插件在
+`opencode.json` 的 `plugins`（缓存 `data\cache\opencode`），TUI 插件在 `cli.json`；
+2.6.7 桌面另有 `data\config\opencode\plugins-override`、
+`data\rune\data\rune-opencode\plugins`、`data\rune\config\rune-opencode\plugins-override`。
+browse MCP 稳定配对数据（`browsers.json`、`browser-tokens.json`、`relay-token`）位于
+`data\data\browse`。2.6.7“扩展”页的 MCP/插件/技能三栏中，健康的内置桌面插件按官方
+设计隐藏，本机原版/2.5.1 无自装 server 插件，该栏为空不是迁移丢失；详见
+[迁移说明](docs/MIGRATION.md)。
 
 交付的 `OpenCode-Portable` 数据库已迁移到 2.6.7 schema（80 个 migration），历史
 会话/消息/part 计数不变；若从 2.5.1 `-DataFrom` 源全新制作（源库 75 个 migration），
@@ -59,7 +72,11 @@ install.bat -DataFrom D:\旧路径\OpenCode-Portable
 python tools\migrate.py --portable-root OpenCode-Portable
 ```
 
-详见 [迁移说明](docs/MIGRATION.md) 与 [备份说明](docs/BACKUP.md)。迁移只读原版数据库，
+`migrate.py` 默认还会把 `~/.local/share/browse` 的三个稳定配对文件复制到
+`data\data\browse`（不复制 settings/state/lock/relays），并在摘要 JSON 记录
+`extensions`（plugins/skills/agents 等计数）与 `browse` 结果；`config\opencode` 递归复制
+（含 `plugins`、`skills`、`agents`、`cli.json`），`service*.json` 仍被排除。详见
+[迁移说明](docs/MIGRATION.md) 与 [备份说明](docs/BACKUP.md)。迁移只读原版数据库，
 不会写原版数据。
 
 ## 卸载

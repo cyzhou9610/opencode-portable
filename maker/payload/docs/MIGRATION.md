@@ -1,8 +1,9 @@
 # 数据迁移（Migrate）
 
-`tools/migrate.py` 把本机原版 OpenCode（如已安装的 2.4.2）的数据库、登录凭据和配置
-只读复制到 **OpenCode Desktop 2.6.7 便携版**目录。原版数据全程只读，迁移结果是独立
-副本，原版仍可继续使用。
+`tools/migrate.py` 把本机原版 OpenCode（如已安装的 2.4.2）的数据库、登录凭据、配置
+（含 `plugins`/`skills`/`agents` 等）和 browse MCP 配对数据只读复制到
+**OpenCode Desktop 2.6.7 便携版**目录。原版数据全程只读，迁移结果是独立副本，原版仍可
+继续使用。
 
 如果你已经有旧的 **2.5.1（或 2.6）便携目录**，不需要用 `migrate.py`：直接用
 `build.ps1` / `maker\Make-Portable.ps1` 的 `-DataFrom <旧便携根目录>`（或手动复制
@@ -39,8 +40,9 @@
 | --- | --- | --- |
 | `%USERPROFILE%\.local\share\opencode\opencode.db` | `<root>\data\data\opencode\opencode.db` | SQLite Backup API 一致性副本，包含 WAL 中已提交内容 |
 | `%USERPROFILE%\.local\share\opencode\auth.json` | `<root>\data\data\opencode\auth.json` | 文件不存在时**正常跳过**（不报错）；凭据可能已存在 DB 的 `credential` 表 |
-| `%USERPROFILE%\.config\opencode\**` | `<root>\data\config\opencode\**` | 递归复制 `opencode.json`、agents、skills、plugins 等；**排除 `service.json`、`service-*.json`** |
-| `%USERPROFILE%\.cache\opencode\**` | `<root>\data\cache\opencode\**` | 仅 `--with-cache` |
+| `%USERPROFILE%\.config\opencode\**` | `<root>\data\config\opencode\**` | 递归复制 `opencode.json`、`plugins`、`plugins-override`、`skills`、`agents`、`cli.json` 等；**排除 `service.json`、`service-*.json`（规则不变）** |
+| `%USERPROFILE%\.local\share\browse\{browsers.json,browser-tokens.json,relay-token}` | `<root>\data\data\browse\...` | 默认迁移 browse MCP 稳定配对文件；源不存在时跳过不报错；不迁移 lock/relays/settings/state |
+| `%USERPROFILE%\.cache\opencode\**` | `<root>\data\cache\opencode\**` | 仅 `--with-cache`（npm 插件/工具缓存；2.5.1 便携源也可用 `-DataFrom` 复制 `data\cache`） |
 | `%USERPROFILE%\.local\share\opencode\{snapshot,tool-output,shell,repos}` | `<root>\data\data\opencode\...` | 仅 `--with-attachments`；本机约 113 MB（snapshot 111.3 MB、tool-output 1.5 MB、shell 0.4 MB、repos 0 MB） |
 | `%USERPROFILE%\.local\share\opencode\worktree` | `<root>\data\data\opencode\worktree` | 仅 `--with-worktree`；本机约 **19.5 GB**，默认不复制 |
 | 上述五个目录全部 | 同上 | `--with-repos`（兼容旧用法，等价于 `--with-attachments --with-worktree`） |
@@ -60,6 +62,9 @@
   （OpenTunnel 路由）；复制到便携配置会让便携服务复用原版凭据，造成冲突或泄漏。
   2.6 的启动器会在首次启动时写入只含 `{"port":N}` 的
   `<root>\data\config\opencode\service.json`。
+- `~/.local/share/browse` 的 `browser-tokens.lock`、`relays/` 等运行期文件；
+  `~/.config/browse/settings.json`（含原版机器绝对路径）与 `~/.local/state/browse`
+  （运行期 pid/port/日志）：不迁移，只迁移上面三个稳定配对文件。
 - 原版程序目录和安装器。
 
 `<root>` 是 2.6.7 便携根目录，默认是 `tools\migrate.py` 的上两级（脚本位于
@@ -84,15 +89,43 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 `
   -PortableDir OpenCode-Portable -DataFrom D:\旧路径\OpenCode-Portable
 ```
 
-`-DataFrom` 复制源 `data\config`、`data\data`；源若只有 `data\desktop`（Electron
+`-DataFrom` 复制源 `data\config`、`data\data`，以及源存在时的 `data\cache`
+（含 `data\cache\opencode` 的 npm 插件/工具缓存）；源若只有 `data\desktop`（Electron
 userData）而没有 `data\rune`，复制到新 `data\rune\config\ai.opencode.desktop` 作为种子；
 源若是 2.6（有 `data\rune\config` / `data\rune\data\rune-opencode`），复制
 `data\rune\config` 和 `data\rune\data\rune-opencode`（排除 `cli` 暂存目录）。
-目标已存在时用 `-Force`，脚本会先把现有 `data` 备份到 `backup\maker-<时间戳>\data`。
+复制后脚本会对插件/扩展/附件关键路径输出文件计数并校验（源有而目标缺失或文件数不一致
+则失败）：`data\config\opencode\plugins`、`plugins-override`、`skills`、`agents`、
+`cli.json`，`data\rune\data\rune-opencode\plugins`、
+`data\rune\config\rune-opencode\plugins-override`、`data\data\browse`、
+`data\data\opencode\shell`、`data\data\opencode\tool-output`。目标已存在时用 `-Force`，
+脚本会先把现有 `data` 备份到 `backup\maker-<时间戳>\data`。
 
 也可以手动复制：关闭旧便携版后，把旧 `data\config` 和 `data\data` 复制到新 2.6.7
-便携目录的 `data\config`、`data\data`（可选把旧 `data\desktop` 复制为
-`data\rune\config\ai.opencode.desktop`），不要复制旧程序文件。
+便携目录的 `data\config`、`data\data`（可选把旧 `data\cache` 复制为 `data\cache`、
+旧 `data\desktop` 复制为 `data\rune\config\ai.opencode.desktop`），不要复制旧程序文件。
+
+### 2.2 插件 / 扩展 / Skills / browse MCP 的迁移位置
+
+- **2.4.2 / 2.5.1（TS 引擎）**：本地插件在 `data\config\opencode\plugins`；
+  npm 插件写在 `data\config\opencode\opencode.json` 的 `plugins` 并缓存于
+  `data\cache\opencode`；TUI 插件在 `data\config\opencode\cli.json`；Skills 在
+  `data\config\opencode\skills`，agents 在 `data\config\opencode\agents`。`migrate.py`
+  递归复制 `.config\opencode`（含 `plugins`/`skills`/`agents`/`cli.json`），`-DataFrom`
+  复制整套 `data\config`、`data\data`、`data\cache`。
+- **2.6.7 桌面**：User 插件 `data\config\opencode\plugins`、Override
+  `data\config\opencode\plugins-override`；桌面应用自己的插件在
+  `data\rune\data\rune-opencode\plugins` 与
+  `data\rune\config\rune-opencode\plugins-override`（`-DataFrom` 会随 `data\rune` 复制）。
+- **browse MCP**：`opencode.json` 的 `mcp.servers.browse` 配置照常保留；配对数据
+  （`browsers.json`、`browser-tokens.json`、`relay-token`）位于
+  `data\data\browse`。`migrate.py` 默认从 `~/.local/share/browse` 迁移这三个文件；
+  `-DataFrom` 复制 `data\data` 时一并带上（交付包已补齐）。
+- **2.6.7“扩展”页**：MCP / 插件 / 技能三栏是官方 UI；健康的内置桌面插件
+  （browser/terminal/microsoft-office 等）按官方设计隐藏，“插件”栏只列非内置的已安装
+  server 插件。本机原版 2.4.2 与 2.5.1 便携版未发现自装 server 插件（无
+  `.config\opencode\plugins`、`cli.json`、`opencode.json` 的 `plugins` 键），因此该栏为空
+  属正常，不代表迁移丢失。
 
 本交付的 `OpenCode-Portable` 数据库已经由 2.6.7 CLI 迁移到 80 个 migration（2.5.1 的
 75 行 → 2.6.7 的 80 行，新增 `session_asset`/`workspace`/`worktree`/`blob_ref_v2`
@@ -200,7 +233,12 @@ JSON 摘要关键字段：
 - `backup_path`：原数据备份目录（含 `manifest.json`）
 - `config_excluded`：被排除的源 config 服务文件列表（`service.json` / `service-*.json`）；
   `destination.config_excluded` 必须为空
-- `source_unchanged`：db/wal/shm 的 size/mtime 以及 auth/config 哈希是否未变
+- `extensions`：`source` / `destination` 的插件/扩展文件计数
+  （`plugins`、`plugins_override`、`skills`、`agents`、`cli_json`）
+- `browse`：browse MCP 配对文件迁移结果（`status` 为 `migrated` / `skipped` /
+  dry-run 的 `planned`；`migrated_names` 为复制的稳定文件名；`skipped_entries` 为源目录
+  中未迁移的运行期条目；`files` 含源/目标路径、大小与 SHA256）
+- `source_unchanged`：db/wal/shm 的 size/mtime 以及 auth/config/browse 哈希是否未变
 - `duration_seconds`
 
 手动复核（2.6.7 路径）：
@@ -256,6 +294,11 @@ Get-Content <root>\data\state\opencode\service.json -Raw
   导致替换失败；工具会报错并保留备份，不会杀进程。
 - **源库持续写入**：读事务快照保证副本内部一致；快照之后的源新消息不会出现在本次
   迁移中。需要包含最新消息时，重新运行 `--force` 迁移（会先备份现有便携数据）。
-- 迁移不处理插件内部写死的绝对路径（例如 MCP server 的 `cwd`）；这些需要在
-  `opencode.json` 里按便携环境调整。
+- 迁移不处理插件内部写死的绝对路径（例如 `mcp.servers.browse` 的 `command`/`cwd`
+  可能指向原版 `C:\Users\<用户>\.local\bin\browse.exe` 与旧 HOME）；换机器后若该文件
+  不存在，browse MCP 会启动失败，可在 `data\config\opencode\opencode.json` 改为本机
+  路径。配对数据（`data\data\browse`）已迁移，但真实 Chrome 浏览器 relay 重连仍需在
+  目标机器上实测。
+- 2.6.7 稳定版“扩展”页隐藏健康内置桌面插件、且“插件”栏只列非内置 server 插件属于官方
+  行为；本机原版/2.5.1 无自装 server 插件，因此不能用该栏判断本次数据是否迁移成功。
 - 迁移不会修改原版注册表、环境变量或安装目录。

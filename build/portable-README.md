@@ -77,8 +77,9 @@ OpenCode-Portable/
 ├─ backup/                       # 备份目录（升级/数据备份/Force 更新备份）
 └─ data/                         # 所有运行期数据（全部在本目录内）
    ├─ data/opencode/             # XDG_DATA_HOME：opencode.db、auth.json、log、repos、snapshot、tool-output、shell
-   ├─ config/opencode/           # XDG_CONFIG_HOME / OPENCODE_CONFIG_DIR：opencode.json、agents、skills；service.json（端口/密码）
-   ├─ cache/                     # XDG_CACHE_HOME
+   ├─ data/browse/               # browse MCP 稳定配对数据：browsers.json、browser-tokens.json、relay-token
+   ├─ config/opencode/           # XDG_CONFIG_HOME / OPENCODE_CONFIG_DIR：opencode.json、plugins、plugins-override、skills、agents、cli.json；service.json（端口/密码）
+   ├─ cache/                     # XDG_CACHE_HOME（cache/opencode：npm 插件/工具缓存）
    ├─ state/opencode/service.json  # XDG_STATE_HOME：服务注册（id/version/url/pid/password）
    ├─ logs/launcher.log          # 启动器日志
    ├─ tmp/                       # TEMP/TMP/TMPDIR（Bun 临时文件）
@@ -178,14 +179,39 @@ powershell -ExecutionPolicy Bypass -File maker\Make-Portable.ps1 `
 `-DataFrom` 会：
 
 - 复制源 `data\config` 和 `data\data` 到新便携目录的对应位置；
+- 源存在 `data\cache` 时一并复制（含 `data\cache\opencode` 的 npm 插件/工具缓存）；
 - 若源是 2.5.1（有 `data\desktop` 且没有 `data\rune`），把 Electron userData
   复制到 `data\rune\config\ai.opencode.desktop`，作为 2.6 首次启动导入 UI 状态的
   只读种子（可选）；
 - 若源是 2.6（有 `data\rune\config` 或 `data\rune\data\rune-opencode`），复制
   `data\rune\config` 和 `data\rune\data\rune-opencode`（排除约 273 MB 的 `cli` 暂存
   目录）；
+- 复制后对插件/扩展/附件关键路径输出文件计数并校验（源有而目标缺失或文件数不一致则
+  失败）：`data\config\opencode\plugins`、`plugins-override`、`skills`、`agents`、
+  `cli.json`，`data\rune\data\rune-opencode\plugins`、
+  `data\rune\config\rune-opencode\plugins-override`、`data\data\browse`、
+  `data\data\opencode\shell`、`data\data\opencode\tool-output`；
 - 目标 `OpenCode-Portable` 已存在时必须加 `-Force`，脚本会先把现有 `data` 备份到
   `backup\maker-<时间戳>\data`，再刷新程序文件并更新数据。
+
+**插件 / 扩展 / Skills / browse MCP 的位置：**
+
+- 2.5.1 / 2.4.2（TS 引擎）：本地插件 `data\config\opencode\plugins`；npm 插件写在
+  `data\config\opencode\opencode.json` 的 `plugins`，缓存位于 `data\cache\opencode`；
+  TUI 插件 `data\config\opencode\cli.json`；Skills `data\config\opencode\skills`；
+  agents `data\config\opencode\agents`。
+- 2.6.7 桌面：User 插件 `data\config\opencode\plugins`、Override
+  `data\config\opencode\plugins-override`；桌面应用插件在
+  `data\rune\data\rune-opencode\plugins` 与
+  `data\rune\config\rune-opencode\plugins-override`。
+- browse MCP：配置在 `data\config\opencode\opencode.json` 的 `mcp.servers.browse`；
+  稳定配对数据（`browsers.json`、`browser-tokens.json`、`relay-token`）在
+  `data\data\browse`，随 `data\data` 一起迁移；运行期 `relays/`、`browser-tokens.lock`、
+  `~/.config/browse/settings.json`、`~/.local/state/browse` 不迁移。
+- 2.6.7“扩展”页有 MCP / 插件 / 技能三栏；健康的内置桌面插件（browser/terminal/
+  microsoft-office 等）按官方设计隐藏，“插件”栏只列非内置的已安装 server 插件。
+  本机原版 2.4.2 与 2.5.1 便携版无自装 server 插件（无 `.config\opencode\plugins`、
+  `cli.json`、`opencode.json` `plugins`），该栏为空属正常。
 
 **手动迁移**：关闭旧便携版后，把旧目录的 `data\config` 与 `data\data` 复制到新
 2.6.7 便携目录的 `data\config`、`data\data`（可选把旧 `data\desktop` 复制为
@@ -284,7 +310,9 @@ powershell -ExecutionPolicy Bypass -File tools\Update-Portable.ps1 -PortableRoot
 7. 迁移过来的全局配置里如果有 `mcp.servers.browse`，其 command 可能指向旧机器的
    绝对路径；换机器后若该文件不存在，browse MCP 会启动失败，但不影响 Desktop、
    模型、会话和 Skills；可在 `data\config\opencode\opencode.json` 里改为本机路径或
-   删除该 MCP 项。
+   删除该 MCP 项。配对数据（`data\data\browse` 的 `browsers.json` /
+   `browser-tokens.json` / `relay-token`）已随交付包补齐并可由 `-DataFrom` /
+   `migrate.py` 迁移，真实 Chrome relay 重连需在目标机器上实测。
 8. `RUNE_DIRS_ROOT` 是官方 2.6.7 的隔离钩子；本包固定为 2.6.7，若未来大版本改变该
    机制需更新启动器和迁移方案。
 9. 非常大的历史会话（数千 parts）在 UI 中预览可能较慢；数据本身完整。旧 2.5.1

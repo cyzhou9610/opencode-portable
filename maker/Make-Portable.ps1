@@ -37,11 +37,18 @@
 
 .PARAMETER DataFrom
     Optional existing portable root (2.5.1 or 2.6). Copies data\config and
-    data\data into the new portable output, plus the optional 2.5.1 Electron
-    seed (data\desktop -> data\rune\config\ai.opencode.desktop) or 2.6
-    data\rune\config and data\rune\data\rune-opencode (excluding the staged
-    cli directory). Existing target data is backed up first when -Force updates
-    an existing output.
+    data\data into the new portable output, plus data\cache when present
+    (including data\cache\opencode for npm plugins and tools), the optional
+    2.5.1 Electron seed (data\desktop ->
+    data\rune\config\ai.opencode.desktop) or 2.6 data\rune\config and
+    data\rune\data\rune-opencode (excluding the staged cli directory). After
+    copying, plugin/extension/attachment paths (config\opencode\plugins,
+    plugins-override, skills, agents, cli.json, rune\data\rune-opencode\plugins,
+    rune\config\rune-opencode\plugins-override, data\browse,
+    data\opencode\shell, data\opencode\tool-output) are counted and verified;
+    a source path that is missing in the target or has a different file count
+    fails the build. Existing target data is backed up first when -Force
+    updates an existing output.
 
 .PARAMETER NoLaunch
     Do not start OpenCodeStart.exe at the end.
@@ -454,6 +461,46 @@ function New-DataSkeleton([string]$Destination) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Destination 'backup') | Out-Null
 }
 
+function Get-PathFileCount([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return -1 }
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.PSIsContainer) {
+        return @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue).Count
+    }
+    return 1
+}
+
+function Test-DataFromPaths([string]$SourceData, [string]$DestData) {
+    # Plugin/extension/attachment paths that must survive -DataFrom intact.
+    $relativePaths = @(
+        'config\opencode\plugins',
+        'config\opencode\plugins-override',
+        'config\opencode\skills',
+        'config\opencode\agents',
+        'config\opencode\cli.json',
+        'rune\data\rune-opencode\plugins',
+        'rune\config\rune-opencode\plugins-override',
+        'data\browse',
+        'data\opencode\shell',
+        'data\opencode\tool-output'
+    )
+    $checked = 0
+    foreach ($relative in $relativePaths) {
+        $sourcePath = Join-Path $SourceData $relative
+        if (-not (Test-Path -LiteralPath $sourcePath)) { continue }
+        $destPath = Join-Path $DestData $relative
+        $sourceCount = Get-PathFileCount $sourcePath
+        $destCount = Get-PathFileCount $destPath
+        if ($destCount -lt 0 -or $destCount -ne $sourceCount) {
+            throw "DataFrom verification failed for data\$relative : source has $sourceCount file(s), target has $destCount ($destPath)"
+        }
+        Write-Step "Verified data\$relative : $destCount file(s)"
+        $checked++
+    }
+    Write-Step "DataFrom verification passed: $checked path(s) checked"
+    return $checked
+}
+
 function Copy-DataFrom([string]$SourceRoot, [string]$Destination) {
     $source = Resolve-FullPath $SourceRoot
     if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "DataFrom directory not found: $source" }
@@ -467,6 +514,19 @@ function Copy-DataFrom([string]$SourceRoot, [string]$Destination) {
     & robocopy (Join-Path $sourceData 'data') (Join-Path $destData 'data') /E /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed for DataFrom data (exit $LASTEXITCODE)" }
     Write-Step "Copied data\config and data\data from $source"
+
+    $sourceCache = Join-Path $sourceData 'cache'
+    if (Test-Path -LiteralPath $sourceCache -PathType Container) {
+        $destCache = Join-Path $destData 'cache'
+        & robocopy $sourceCache $destCache /E /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "robocopy failed for DataFrom cache (exit $LASTEXITCODE)" }
+        $cacheCount = Get-PathFileCount $sourceCache
+        $cacheDestCount = Get-PathFileCount $destCache
+        if ($cacheDestCount -lt 0 -or $cacheDestCount -ne $cacheCount) {
+            throw "DataFrom cache verification failed: source has $cacheCount file(s), target has $cacheDestCount ($destCache)"
+        }
+        Write-Step "Copied data\cache (including data\cache\opencode plugin cache when present) from $source : $cacheDestCount file(s)"
+    }
 
     $sourceRune = Join-Path $sourceData 'rune'
     $sourceRuneConfig = Join-Path $sourceRune 'config'
@@ -494,6 +554,8 @@ function Copy-DataFrom([string]$SourceRoot, [string]$Destination) {
             Write-Step "Copied 2.5.1 desktop seed data\desktop -> data\rune\config\ai.opencode.desktop"
         }
     }
+
+    Test-DataFromPaths -SourceData $sourceData -DestData $destData | Out-Null
 }
 
 function Write-VersionsFile([string]$Destination, [string]$SourceName, [string]$SourceUrl, [string]$SourceHash, [long]$SourceSize) {
@@ -634,6 +696,14 @@ function Publish-Output([string]$StagingDir, [string]$Destination, [switch]$HasD
             New-Item -ItemType Directory -Force -Path $target | Out-Null
             & robocopy $source $target /E /NFL /NDL /NJH /NJS /NP | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "Failed to copy data\$name (exit $LASTEXITCODE)" }
+        }
+        $stagedCache = Join-Path $stagingData 'cache'
+        if ((Test-Path -LiteralPath $stagedCache -PathType Container) -and
+            (@(Get-ChildItem -LiteralPath $stagedCache -Recurse -File -Force -ErrorAction SilentlyContinue).Count -gt 0)) {
+            $target = Join-Path $Destination 'data\cache'
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            & robocopy $stagedCache $target /E /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "Failed to copy data\cache (exit $LASTEXITCODE)" }
         }
         $stagedRuneConfig = Join-Path $stagingData 'rune\config'
         if ((Test-Path -LiteralPath $stagedRuneConfig -PathType Container) -and

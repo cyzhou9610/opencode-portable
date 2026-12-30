@@ -121,6 +121,46 @@ def build_fixture() -> dict:
     (config / "agents" / "developer.md").write_text("# developer\n", encoding="utf-8")
     (config / "skills" / "demo").mkdir(parents=True)
     (config / "skills" / "demo" / "SKILL.md").write_text("# demo skill\n", encoding="utf-8")
+    pet_skill = config / "skills" / "pet-status"
+    (pet_skill / "scripts").mkdir(parents=True)
+    (pet_skill / "SKILL.md").write_text("# pet-status skill\n", encoding="utf-8")
+    (pet_skill / "scripts" / "pet_status.cjs").write_text(
+        "// pet status helper\n", encoding="utf-8"
+    )
+    (config / "plugins" / "demo").mkdir(parents=True)
+    (config / "plugins" / "demo" / "plugin.toml").write_text(
+        'name = "demo"\n', encoding="utf-8"
+    )
+    (config / "plugins" / "demo" / "plugin.json").write_text(
+        '{"name": "demo"}\n', encoding="utf-8"
+    )
+    (config / "plugins-override").mkdir()
+    (config / "plugins-override" / "override.json").write_text(
+        '{"override": true}\n', encoding="utf-8"
+    )
+    (config / "cli.json").write_text('{"plugins": ["demo"]}\n', encoding="utf-8")
+
+    # Browse MCP pairing data: stable files migrate, runtime entries do not.
+    browse = home / ".local" / "share" / "browse"
+    browse.mkdir(parents=True)
+    (browse / "browsers.json").write_text('{"browsers": []}\n', encoding="utf-8")
+    (browse / "browser-tokens.json").write_text('{"tokens": {}}\n', encoding="utf-8")
+    (browse / "relay-token").write_text("relay-token-test\n", encoding="utf-8")
+    (browse / "browser-tokens.lock").write_text("", encoding="utf-8")
+    (browse / "relays" / "19988").mkdir(parents=True)
+    (browse / "relays" / "19988" / "tabs.json").write_text(
+        '{"tabs": []}\n', encoding="utf-8"
+    )
+    (browse / "runtime-extra.txt").write_text("runtime only\n", encoding="utf-8")
+    # settings/state are explicitly not migrated.
+    (home / ".config" / "browse").mkdir(parents=True)
+    (home / ".config" / "browse" / "settings.json").write_text(
+        '{"browser": "original-only"}\n', encoding="utf-8"
+    )
+    (home / ".local" / "state" / "browse").mkdir(parents=True)
+    (home / ".local" / "state" / "browse" / "runtime.json").write_text(
+        '{"pid": 123}\n', encoding="utf-8"
+    )
     (config / "service.json").write_text(
         '{"password": "original-secret", "remote": {"route": "original-route"}}\n',
         encoding="utf-8",
@@ -182,6 +222,14 @@ def main() -> int:
     target = TARGET
 
     failures: list[str] = []
+    expected_extensions = {
+        "plugins": 2,
+        "plugins_override": 1,
+        "skills": 3,
+        "agents": 1,
+        "cli_json": 1,
+    }
+    expected_browse_names = ["browsers.json", "browser-tokens.json", "relay-token"]
 
     # ---- dry-run ---------------------------------------------------------
     reset(target)
@@ -212,6 +260,14 @@ def main() -> int:
         "nested/service.json",
     }:
         failures.append("dry-run config_excluded mismatch")
+    if dry.get("extensions", {}).get("source") != expected_extensions:
+        failures.append(
+            f"dry-run extension counts mismatch: {dry.get('extensions')}"
+        )
+    if dry.get("browse", {}).get("status") != "planned":
+        failures.append("dry-run browse status is not planned")
+    if dry.get("browse", {}).get("migrated_names") != expected_browse_names:
+        failures.append(f"dry-run browse names wrong: {dry.get('browse')}")
 
     # ---- real migration --------------------------------------------------
     completed = run_migrate(
@@ -246,10 +302,49 @@ def main() -> int:
             failures.append("target row counts are wrong")
         if counts["integrity"] != "ok":
             failures.append("target integrity_check is not ok")
-        for expected in ("opencode.json", "agents/developer.md", "skills/demo/SKILL.md",
-                         "nested/opencode.json"):
+        for expected in (
+            "opencode.json",
+            "agents/developer.md",
+            "skills/demo/SKILL.md",
+            "skills/pet-status/SKILL.md",
+            "skills/pet-status/scripts/pet_status.cjs",
+            "plugins/demo/plugin.toml",
+            "plugins/demo/plugin.json",
+            "plugins-override/override.json",
+            "cli.json",
+            "nested/opencode.json",
+        ):
             if not (target_config / expected).exists():
                 failures.append(f"target config missing {expected}")
+        if result.get("extensions", {}).get("source") != expected_extensions:
+            failures.append(f"source extensions wrong: {result.get('extensions')}")
+        if result.get("extensions", {}).get("destination") != expected_extensions:
+            failures.append(
+                f"destination extensions wrong: {result.get('extensions')}"
+            )
+        target_browse = target / "data" / "data" / "browse"
+        for name in expected_browse_names:
+            if not (target_browse / name).is_file():
+                failures.append(f"target browse missing {name}")
+            elif sha256_file(target_browse / name) != sha256_file(
+                paths["home"] / ".local" / "share" / "browse" / name
+            ):
+                failures.append(f"target browse hash mismatch for {name}")
+        for not_migrated in (
+            target_browse / "browser-tokens.lock",
+            target_browse / "relays",
+            target_browse / "runtime-extra.txt",
+            target / "data" / "config" / "browse",
+        ):
+            if not_migrated.exists():
+                failures.append(f"non-stable browse data was migrated: {not_migrated}")
+        browse_result = result.get("browse", {})
+        if browse_result.get("status") != "migrated":
+            failures.append(f"browse migration status wrong: {browse_result}")
+        if browse_result.get("migrated_names") != expected_browse_names:
+            failures.append(f"browse migrated_names wrong: {browse_result}")
+        if "browser-tokens.lock" not in (browse_result.get("skipped_entries") or []):
+            failures.append(f"browse skipped_entries missing lock: {browse_result}")
         for excluded in ("service.json", "service-remote.json", "nested/service.json"):
             if (target_config / excluded).exists():
                 failures.append(f"target config unexpectedly contains {excluded}")
@@ -281,6 +376,8 @@ def main() -> int:
                 failures.append(f"original backup unexpectedly contains {excluded}")
         if not (backup_config / "opencode.json").exists():
             failures.append("original backup is missing opencode.json")
+        if not (Path(backup_path) / "browse" / "browsers.json").is_file():
+            failures.append("original backup is missing browse pairing files")
 
     # ---- existing target without --force must fail -----------------------
     completed = run_migrate(
@@ -320,6 +417,8 @@ def main() -> int:
         pre = Path(forced["pre_migration_backup"]["path"])
         if not (pre / "opencode.db").exists():
             failures.append("pre-migration target backup is missing opencode.db")
+        if not (pre / "browse" / "browsers.json").is_file():
+            failures.append("pre-migration target backup is missing browse data")
     if not (target / "data" / "cache" / "opencode" / "cache-marker.txt").exists():
         failures.append("--with-cache did not copy the cache")
     engine_root = target / "data" / "data" / "opencode"
@@ -416,6 +515,16 @@ def main() -> int:
             failures.append("new schema did not select session_message")
         if counts.get("sessions") != 2 or counts.get("messages") != 5:
             failures.append("new-schema counts wrong")
+        if new_schema.get("browse", {}).get("status") != "skipped":
+            failures.append("missing browse source should be skipped without error")
+        if new_schema.get("extensions", {}).get("source") != {
+            "plugins": 0,
+            "plugins_override": 0,
+            "skills": 0,
+            "agents": 0,
+            "cli_json": 0,
+        }:
+            failures.append("new-schema extension counts should be zeros")
 
     if failures:
         print("\nFAIL")

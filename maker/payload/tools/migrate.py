@@ -11,6 +11,11 @@ The original installation is treated as strictly read-only:
 
 Data written by this tool is limited to ``--portable-root`` (and its ``backup``
 sub-directory).  See docs/MIGRATION.md for the path mapping and limitations.
+
+Browse MCP stable pairing files (``~/.local/share/browse/browsers.json``,
+``browser-tokens.json``, ``relay-token``) are copied to
+``<root>\\data\\data\\browse``; ``~/.config/browse/settings.json``,
+``~/.local/state/browse`` and runtime files (lock/relays) are never copied.
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TOOL_NAME = "migrate"
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.1.0"
 
 SESSIONS_CANDIDATES = ("sessions", "session", "session_v2")
 MESSAGES_CANDIDATES = ("messages", "message", "session_message")
@@ -44,6 +49,11 @@ ENGINE_EXTRA_DIRS = ATTACHMENT_DIRS + (WORKTREE_DIR,)
 # config: the portable launcher generates its own service.json with a free port.
 CONFIG_EXCLUDED_EXACT = ("service.json",)
 CONFIG_EXCLUDED_PATTERNS = ("service-*.json",)
+
+# Stable browse MCP pairing files in ~/.local/share/browse. Runtime entries
+# (browser-tokens.lock, relays/) and ~/.config/browse/settings.json /
+# ~/.local/state/browse are intentionally never migrated.
+BROWSE_STABLE_FILES = ("browsers.json", "browser-tokens.json", "relay-token")
 
 CHUNK = 1024 * 1024
 
@@ -358,6 +368,108 @@ def hash_config_tree(root: Path) -> list[dict]:
     return hash_tree(root, skip_name=is_excluded_config_name)
 
 
+def count_files_under(path: Path) -> int:
+    if path.is_file():
+        return 1
+    if not path.is_dir():
+        return 0
+    total = 0
+    for _current, _dirs, names in os.walk(path):
+        total += len(names)
+    return total
+
+
+def extension_counts(config_root: Path | None) -> dict:
+    """Plugin/extension counts copied from the OpenCode config directory."""
+    if config_root is None or not config_root.exists():
+        return {
+            "plugins": 0,
+            "plugins_override": 0,
+            "skills": 0,
+            "agents": 0,
+            "cli_json": 0,
+        }
+    return {
+        "plugins": count_files_under(config_root / "plugins"),
+        "plugins_override": count_files_under(config_root / "plugins-override"),
+        "skills": count_files_under(config_root / "skills"),
+        "agents": count_files_under(config_root / "agents"),
+        "cli_json": 1 if (config_root / "cli.json").is_file() else 0,
+    }
+
+
+def browse_source_files(source: dict) -> list[dict]:
+    """Inventory of the stable browse pairing files that will be migrated."""
+    browse = source["browse"]
+    items = []
+    for name in BROWSE_STABLE_FILES:
+        path = browse / name
+        if not path.is_file():
+            continue
+        stat = path.stat()
+        items.append(
+            {
+                "name": name,
+                "path": str(path),
+                "size": stat.st_size,
+                "sha256": sha256_file(path),
+            }
+        )
+    return items
+
+
+def browse_other_entries(source: dict) -> list[str]:
+    """Runtime/non-stable entries present in the source browse dir (not copied)."""
+    browse = source["browse"]
+    if not browse.is_dir():
+        return []
+    return sorted(
+        path.name for path in browse.iterdir() if path.name not in BROWSE_STABLE_FILES
+    )
+
+
+def migrate_browse(source: dict, target: dict) -> dict:
+    """Copy only stable browse pairing files into <root>\\data\\data\\browse."""
+    files = []
+    for name in BROWSE_STABLE_FILES:
+        src = source["browse"] / name
+        if not src.is_file():
+            continue
+        dest = target["browse"] / name
+        info = copy_file_atomic(src, dest)
+        if info["sha256"] != sha256_file(src):
+            raise MigrationError(f"browse file hash mismatch after copy: {dest}")
+        files.append(
+            {
+                "name": name,
+                "source": str(src),
+                "destination": str(dest),
+                "size": info["size"],
+                "sha256": info["sha256"],
+            }
+        )
+    skipped_entries = browse_other_entries(source)
+    if not files:
+        log("source browse pairing files not found; skipping browse migration")
+        return {
+            "status": "skipped",
+            "source": str(source["browse"]),
+            "target": str(target["browse"]),
+            "files": [],
+            "migrated_names": [],
+            "skipped_entries": skipped_entries,
+        }
+    log("copied browse pairing files: " + ", ".join(item["name"] for item in files))
+    return {
+        "status": "migrated",
+        "source": str(source["browse"]),
+        "target": str(target["browse"]),
+        "files": files,
+        "migrated_names": [item["name"] for item in files],
+        "skipped_entries": skipped_entries,
+    }
+
+
 # ---------------------------------------------------------------------------
 # argument / path plumbing
 # ---------------------------------------------------------------------------
@@ -385,6 +497,7 @@ def source_paths(home: Path) -> dict:
         "auth": engine / "auth.json",
         "config": home / ".config" / "opencode",
         "cache": home / ".cache" / "opencode",
+        "browse": home / ".local" / "share" / "browse",
     }
 
 
@@ -399,6 +512,7 @@ def target_paths(root: Path) -> dict:
         "auth": engine / "auth.json",
         "config": data / "config" / "opencode",
         "cache": data / "cache" / "opencode",
+        "browse": data / "data" / "browse",
         "backup": root / "backup",
     }
 
@@ -409,6 +523,7 @@ def ensure_outside_source(path: Path, source: dict) -> None:
         source["engine"].resolve(),
         source["config"].resolve(),
         source["cache"].resolve(),
+        source["browse"].resolve(),
     ]
     for guarded in protected:
         try:
@@ -448,6 +563,9 @@ def find_target_conflicts(
     config_path = target["config"]
     if config_path.exists() and any(config_path.iterdir()):
         conflicts.append(str(config_path))
+    browse_path = target["browse"]
+    if browse_path.exists() and (browse_path.is_file() or any(browse_path.iterdir())):
+        conflicts.append(str(browse_path))
     if with_cache and target["cache"].exists() and any(target["cache"].iterdir()):
         conflicts.append(str(target["cache"]))
     if engine_dirs:
@@ -486,6 +604,14 @@ def backup_source_data(
     if with_cache and source["cache"].exists():
         copy_tree_atomic(source["cache"], destination / "cache" / "opencode")
         copied["cache"] = dir_stats(destination / "cache" / "opencode")
+    browse_files = browse_source_files(source)
+    if browse_files:
+        browse_backup = destination / "browse"
+        browse_backup.mkdir(parents=True, exist_ok=True)
+        copied["browse"] = []
+        for item in browse_files:
+            info = copy_file_atomic(Path(item["path"]), browse_backup / item["name"])
+            copied["browse"].append({"name": item["name"], **info})
     if engine_dirs:
         for name in engine_dirs:
             extra = source["engine"] / name
@@ -532,6 +658,13 @@ def backup_existing_target(
     if with_cache and target["cache"].exists():
         copy_tree_atomic(target["cache"], destination / "cache" / "opencode")
         backup["cache"] = True
+    if target["browse"].exists():
+        if target["browse"].is_dir():
+            copy_tree_atomic(target["browse"], destination / "browse")
+            backup["browse"] = dir_stats(destination / "browse")
+        else:
+            shutil.copy2(target["browse"], destination / "browse")
+            backup["browse"] = True
     if engine_dirs:
         for name in engine_dirs:
             extra = target["engine"] / name
@@ -563,6 +696,11 @@ def clear_target_conflicts(
         target["auth"].unlink()
     if target["config"].exists():
         shutil.rmtree(target["config"])
+    if target["browse"].exists():
+        if target["browse"].is_dir():
+            shutil.rmtree(target["browse"])
+        else:
+            target["browse"].unlink()
     if with_cache and target["cache"].exists():
         shutil.rmtree(target["cache"])
     if engine_dirs:
@@ -597,6 +735,15 @@ def build_plan(
         )
     else:
         plan.append("skip config: source config directory not found")
+    browse_files = browse_source_files(source)
+    if browse_files:
+        plan.append(
+            "copy browse pairing files: "
+            + ", ".join(item["name"] for item in browse_files)
+            + f" -> {target['browse']}"
+        )
+    else:
+        plan.append("skip browse pairing files: source browse files not found")
     if not args.skip_backup:
         plan.insert(0, f"backup original data -> {target['backup']}\\original-<UTC timestamp>")
     if conflicts:
@@ -638,12 +785,18 @@ def dry_run(args, source: dict, target: dict, summary: dict) -> dict:
             + ", ".join(conflicts)
         )
 
+    browse_files = browse_source_files(source)
     inventory = {
         "db": {**file_stat(source["db"]), "sha256": None,
                "note": "dry-run: database is hashed from the backup copy during a real run"},
         "auth": {**file_stat(source["auth"]),
                  "sha256": sha256_file(source["auth"]) if source["auth"].exists() else None},
         "config": hash_config_tree(source["config"]) if source["config"].exists() else [],
+        "browse": {
+            "exists": source["browse"].is_dir(),
+            "stable_files": browse_files,
+            "other_entries": browse_other_entries(source),
+        },
     }
     if source["db"].exists():
         inventory["db"].update(
@@ -670,6 +823,19 @@ def dry_run(args, source: dict, target: dict, summary: dict) -> dict:
                 "db": str(target["db"]),
                 "auth": str(target["auth"]),
                 "config": str(target["config"]),
+                "browse": str(target["browse"]),
+            },
+            "extensions": {
+                "source": extension_counts(source["config"]),
+                "destination": None,
+            },
+            "browse": {
+                "status": "planned" if browse_files else "skipped",
+                "source": str(source["browse"]),
+                "target": str(target["browse"]),
+                "files": browse_files,
+                "migrated_names": [item["name"] for item in browse_files],
+                "skipped_entries": browse_other_entries(source),
             },
             "source_inventory": inventory,
             "config_excluded": config_excluded_files(source["config"])
@@ -719,12 +885,19 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
     config_excluded = (
         config_excluded_files(source["config"]) if source["config"].exists() else []
     )
+    source_browse_before = browse_source_files(source)
+    extensions_source = extension_counts(source["config"])
+    log(
+        "source extensions: "
+        + ", ".join(f"{key}={value}" for key, value in extensions_source.items())
+    )
     source_stats_before = {
         "db": file_stat(source["db"]),
         "wal": file_stat(Path(str(source["db"]) + "-wal")),
         "shm": file_stat(Path(str(source["db"]) + "-shm")),
         "auth": file_stat(source["auth"]),
         "config_files": {item["path"]: item for item in config_inventory},
+        "browse_files": {item["name"]: item["sha256"] for item in source_browse_before},
     }
     inventory = {
         "db": {**source_stats_before["db"], "wal": source_stats_before["wal"],
@@ -732,6 +905,11 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
         "auth": {**source_stats_before["auth"],
                  "sha256": sha256_file(source["auth"]) if source["auth"].exists() else None},
         "config": config_inventory,
+        "browse": {
+            "exists": source["browse"].is_dir(),
+            "stable_files": source_browse_before,
+            "other_entries": browse_other_entries(source),
+        },
     }
 
     # 1. Back up the original data first (unless explicitly skipped), before any
@@ -822,6 +1000,9 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
             )
     else:
         log("WARNING: source config directory not found; skipping")
+
+    # 4b. Browse MCP stable pairing files (never settings/state/lock/relays).
+    browse_info = migrate_browse(source, target)
 
     # 5. Optional cache / attachments / worktree.
     optional = {}
@@ -921,6 +1102,7 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
         raise MigrationError("config files differ between source and destination")
 
     # 7. Evidence that the source was only read.
+    source_browse_after = browse_source_files(source)
     source_stats_after = {
         "db": file_stat(source["db"]),
         "wal": file_stat(Path(str(source["db"]) + "-wal")),
@@ -933,6 +1115,7 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
             )
             if "sha256" in item
         },
+        "browse_files": {item["name"]: item["sha256"] for item in source_browse_after},
     }
     source_hashes_before = {
         item["path"]: item.get("sha256")
@@ -952,8 +1135,12 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
         source_unchanged = source_unchanged and (
             source_hashes_before == source_stats_after["config_files"]
         )
+    source_unchanged = source_unchanged and (
+        source_stats_before["browse_files"] == source_stats_after["browse_files"]
+    )
 
     target_db_stat = file_stat(target["db"])
+    extensions_destination = extension_counts(target["config"])
     duration = time.perf_counter() - started
     summary.update(
         {
@@ -972,6 +1159,7 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
                 "db": str(target["db"]),
                 "auth": str(target["auth"]),
                 "config": str(target["config"]),
+                "browse": str(target["browse"]),
                 "db_stat": target_db_stat,
                 "db_sha256": target_db_sha,
                 "auth_sha256": auth_info["sha256"] if auth_info else None,
@@ -984,7 +1172,14 @@ def run_migration(args, source: dict, target: dict, summary: dict) -> dict:
                 "config_excluded": config_excluded_files(target["config"])
                 if target["config"].exists()
                 else [],
+                "extensions": extensions_destination,
+                "browse": browse_info,
             },
+            "extensions": {
+                "source": extensions_source,
+                "destination": extensions_destination,
+            },
+            "browse": browse_info,
             "source_inventory": inventory,
             "config_excluded": config_excluded,
             "backup_path": original_backup["path"] if original_backup else None,
@@ -1018,8 +1213,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--source-home",
         default=str(default_source_home()),
-        help="home directory containing .local/share/opencode and .config/opencode "
-        "(default: OPENCODE_MIGRATE_SOURCE_HOME, USERPROFILE or HOME)",
+        help="home directory containing .local/share/opencode, .config/opencode and "
+        ".local/share/browse (default: OPENCODE_MIGRATE_SOURCE_HOME, USERPROFILE or HOME)",
     )
     parser.add_argument("--with-cache", action="store_true", help="also copy ~/.cache/opencode")
     parser.add_argument(
